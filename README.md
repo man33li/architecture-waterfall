@@ -1,0 +1,99 @@
+# Architecture Waterfall
+
+A portable [Agent Skill](https://agentskills.io/) for shipping software through **Plan → Build → Verify**. One orchestrator owns the requested deliverable. A passing component test is a reason to integrate the component, not a reason to return to the developer.
+
+**[Read the skill](SKILL.md)** · [Install](#install) · [Use it](#use-it) · [Optional Rust helper](#optional-rust-helper)
+
+## Install
+
+Download this repository using **Code → Download ZIP** and extract it, or clone it using the URL under **Code**. Open a terminal in the directory containing `SKILL.md` and `install.sh`. Review the files first. Run **one** of the following commands in a POSIX shell (Linux, macOS or WSL). No `sudo`, Cargo, package registry or API key is needed for the skill.
+
+### OMP, Pi and Codex
+
+For a personal installation shared by these agents:
+
+```sh
+sh install.sh "$HOME/.agents/skills"
+```
+
+To make the skill available only to a project, use the project's absolute path instead. For example, in the project root set `PROJECT=$PWD` before changing to this repository, then run:
+
+```sh
+sh install.sh "${PROJECT:?Set PROJECT to the target project root}/.agents/skills"
+```
+
+If you want a **host-specific** project installation instead of the shared one, use `"$PROJECT/.omp/skills"` for OMP or `"$PROJECT/.pi/skills"` for Pi. To try the skill in OMP **without installing**, run `omp --skill /absolute/path/to/architecture-waterfall` from your project, pointing at the extracted directory containing `SKILL.md`.
+
+### Claude Code
+
+```sh
+sh install.sh "$HOME/.claude/skills"
+```
+
+For a team project use `sh install.sh "$PROJECT/.claude/skills"` instead, with `PROJECT` set to the project root. See [Claude Code skills](https://code.claude.com/docs/en/skills).
+
+### Other coding agents and manual installation
+
+Point `sh install.sh` at the host's **parent skills directory**, not a path ending in the skill name. The installer creates `architecture-waterfall/`, copies only `SKILL.md` and the helper sources, and refuses to overwrite an existing directory. You can also copy these files manually, including on Windows:
+
+```text
+<skills directory>/architecture-waterfall/
+  SKILL.md
+  scripts/           # copy this directory, excluding target/
+```
+
+For a host without skill discovery, attach `SKILL.md` to the task or give the agent its path and ask it to follow the method. This does not grant tools or permissions. Avoid installing duplicate copies in paths scanned by the same host. If a Pi extension already injects an equivalent workflow, use a clean profile for evaluation rather than stacking policies.
+
+## Use it
+
+Start a fresh session in the target project with skill discovery enabled. Choose the relevant invocation:
+
+| Host | Discover or invoke |
+| --- | --- |
+| OMP | Run `omp skill list --json` and look for `architecture-waterfall`. In the session, ask it to read `skill://architecture-waterfall` and apply it to your task. |
+| Pi | Run `/skill:architecture-waterfall` followed by the request. |
+| Codex | Select the skill with `$architecture-waterfall` and add the request. See [Codex skills](https://developers.openai.com/codex/skills/). |
+| Claude Code | Run `/architecture-waterfall` followed by the request. |
+
+Example request:
+
+> Use Architecture Waterfall to add CSV export to the shipped CLI. Keep the existing JSON output unchanged. Deliver the packaged command and exercise both formats, including a field containing a comma. Keep working through routine fixes; report the artifact and what you verified.
+
+If discovery fails, check that the path ends in `architecture-waterfall/SKILL.md` with no extra directory level, that your host trusts the project, and that skills are enabled. Installing a skill makes it available; it does not force every model to invoke it.
+
+## What happens during a task
+
+| Phase | Exit condition | Return path |
+| --- | --- | --- |
+| Plan | The user outcome, actual entry point, deliverable and first useful action are clear. | Investigate the specific unknown. Ask only about material decisions or missing authority. |
+| Build | An integrated candidate exists in the form requested. | Fix missing links. Replan if evidence disproves the route. |
+| Verify | Current evidence supports the promised behavior on that candidate. | Return defects to Build, mistaken requirements to Plan. Missing access leaves only the dependent claim open. |
+
+Classic Waterfall supplies phase ownership; Lean Waterfall scales coordination to the task. Classic Architecture Law informs the data-oriented design choices. Return 4 supplies the seven review questions and the risky-change proof loop: build, check invariants, run named tests and obtain non-author review. Small reversible edits stay inline. Use isolated builders only when they help; check their combined work at the actual user entry point.
+
+This is the **portable skill**, not a Pi extension. It does not install worker profiles, a scheduler, a sandbox, an automatic memory hook or a `law.py` ledger. Use the host's existing capabilities and the project's actual acceptance procedure. If a required reviewer or runtime is unavailable, that verdict remains open.
+
+## Optional Rust helper
+
+`aw` offers local, source-checked project memory and project lint commands. Skip this step if you only want the workflow. From this repository, with Rust 1.85+, Cargo and a C compiler for bundled SQLite:
+
+```sh
+cargo install --locked --path scripts
+aw --help
+```
+
+Make sure Cargo's binary directory (normally `$HOME/.cargo/bin`) is on the agent's PATH. If `aw` is already taken, do not overwrite it: build with `cargo build --release --locked --manifest-path scripts/Cargo.toml` and invoke `scripts/target/release/aw` by absolute path instead.
+
+From the **target project root**:
+
+```sh
+aw context                  # latest source-checked notes
+aw context 'export format'  # search the field guide
+aw lint                     # preview only
+```
+
+Only use `aw lint --run` in a trusted project: project scripts can execute arbitrary code. Memory is local, explicit and unencrypted. Never store secrets. See [helper usage](scripts/USAGE.md) for writing and retiring notes, storage limits, lint recipes and tests.
+
+## Update or remove
+
+The installation is a copy, not a symlink. Download the new version, move your previous `architecture-waterfall/` directory **outside all skill discovery paths** as a backup, and repeat the same installation command. Restart the host. To roll back, move the new copy out and restore the backup. To uninstall, leave the directory outside discovery. This does not remove stored notes or the optional helper. If you installed `aw` with Cargo from this repository, `cargo uninstall aw` removes that executable.

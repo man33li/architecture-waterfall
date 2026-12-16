@@ -1,0 +1,25 @@
+name: Check skill
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install into an empty skill directory
+        run: |
+          parent="$RUNNER_TEMP/test skills"
+          sh install.sh "$parent"
+          dest="$parent/architecture-waterfall"
+          cmp SKILL.md "$dest/SKILL.md"
+          diff -r --exclude=target scripts "$dest/scripts"
+          if sh install.sh "$parent"; then exit 1; fi
+      - name: Check installed helper
+        run: |
+          cd "$RUNNER_TEMP/test skills/architecture-waterfall/scripts"
+          cargo fmt --all --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
