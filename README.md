@@ -73,6 +73,12 @@ Classic Waterfall supplies phase ownership; Lean Waterfall scales coordination t
 
 This is the **portable skill**, not a Pi extension. It does not install worker profiles, a scheduler, a sandbox, an automatic memory hook or a `law.py` ledger. Use the host's existing capabilities and the project's actual acceptance procedure. If a required reviewer or runtime is unavailable, that verdict remains open.
 
+## Builder approvals
+
+The orchestrator handles assignments, not the developer. Use an existing, valid project delegation policy for covered work without a prompt per builder. Permissions to edit, run checks and approve a result are separate. If a host supports editing but not test execution, a builder can return a patch for main to check. If delegation is unavailable, main continues work it is authorized to perform. Explicitly required delegation still needs permission.
+
+On Pi **with the separate Architecture Waterfall builder-policy extension**, `/builder-policy` shows the current scope and `/builder-policy revoke` withdraws it for new launches. `/builders off` pauses new builder launches without revoking the policy or stopping running workers. `/builders on` does not authorize anything by itself. Other hosts use their own controls. The portable skill neither creates these commands nor changes permissions.
+
 ## Optional Rust helper
 
 `aw` offers local, source-checked project memory and project lint commands. Skip this step if you only want the workflow. From this repository, with Rust 1.85+, Cargo and a C compiler for bundled SQLite:
