@@ -194,7 +194,8 @@ class RPC:
                 return result
 
     def launch(self, worker, inputs, output, *, conflict=False):
-        self.tool('subagent', agent='workflow-builder', context='fresh', task=f'trial-child:{worker}: {worker}-brief-canary',
+        profile = 'workflow-complex-builder' if worker in ('bravo', 'delta') else 'workflow-builder'
+        self.tool('subagent', agent=profile, context='fresh', task=f'trial-child:{worker}: {worker}-brief-canary',
                   options={'builderLane': dict(id=worker, files=inputs, write=[output])},
                   expected_error='conflict' if conflict else None, **{'async': True})
         if not conflict:
@@ -272,8 +273,9 @@ def configure(root, port):
     env = dict(PATH='/usr/bin:/bin', LC_ALL='C.UTF-8', HOME=str(home), TMPDIR=str(root / 'tmp'),
                XDG_STATE_HOME=str(root / 'state'), PI_CODING_AGENT_DIR=str(agent), PI_OFFLINE='1',
                PI_WORKFLOW_LANES=str(lanes), PI_SUBAGENTS_TEMP_ROOT=str(root / 'runs'))
-    binary = Path(os.environ['AW_BINARY']).resolve(strict=True)
-    subprocess.run(['node', STAGE, BASE, binary, runtime], env=env, cwd=root, check=True, timeout=20)
+    source = (['--upgrade', os.environ['AW_DESIGN_BASE']] if 'AW_DESIGN_BASE' in os.environ
+              else [BASE, Path(os.environ['AW_BINARY']).resolve(strict=True)])
+    subprocess.run(['node', STAGE, *source, runtime], env=env, cwd=root, check=True, timeout=20)
     (agent / 'npm/node_modules/pi-subagents').symlink_to(PACKAGE, target_is_directory=True)
     for name, module in [('aw', runtime / 'extension.mjs'), ('subagents', PACKAGE / 'bundle/index.js')]:
         (agent / f'extensions/{name}.js').write_text(f'export {{default}} from {json.dumps(str(module))};')
@@ -281,6 +283,11 @@ def configure(root, port):
                              (AGENT / 'agents/workflow-builder.md').read_text(), flags=re.M)
     require(count == 1, 'could not isolate builder model')
     (agent / 'agents/workflow-builder.md').write_text(profile)
+    for name in ('workflow-complex-builder', 'workflow-critic'):
+        profile, count = re.subn(r'^model: .*$', 'model: fixture/fixture',
+                                 (runtime / f'profiles/{name}.md').read_text(), flags=re.M)
+        require(count == 1, 'could not isolate specialist model')
+        (agent / f'agents/{name}.md').write_text(profile)
     (agent / 'extensions/subagent').mkdir()
     (agent / 'extensions/subagent/config.json').write_text(json.dumps({'defaultSubagentContext': 'fork'}))
     (agent / 'settings.json').write_text(json.dumps({'compaction': {'enabled': False}, 'defaultThinkingLevel': 'off'}))

@@ -50,10 +50,12 @@ Prefer these assignments when the host supports them. Respect explicit model cho
 | Scout: locate code, callers and evidence | GPT-6 Luna | low |
 | Advisor: bounded research and proposals | GPT-6.1 Terra | medium |
 | Builder: isolated implementation and local checks | GPT-6.1 Terra | medium |
+| Complex builder: difficult algorithms, concurrency and systems integration | GPT-6.2 Sol | high |
 | Reviewer: independent acceptance | GPT-6.2 Sol | high |
 | Tester: independent user journey and recovery | GPT-6.2 Sol | medium |
+| Architectural critic: challenge a consequential or disputed design | GPT-6.2 Sol | xhigh |
 
-Use minimal effort for mechanical work where available. Escalate only the disputed decision: Sol high for complex implementation **only with a separately authorized builder route**, Sol xhigh for a difficult architectural challenge. Reserve max for exceptional unresolved problems. These are options, not additional required profiles. Never turn a read-only advisor into a writer. A non-author must review risky changes; prefer a different model from the implementer when available. If Sol wrote the change, prefer a fresh non-author Astra reviewer, not an authoring session.
+Use the ordinary builder unless complexity warrants the specialist. Choose one writer per assignment. Use the critic when a disputed decision or repeated failure could invalidate the route, not as a mandatory approval. Use minimal effort for mechanical work and reserve max for exceptional unresolved problems. Never turn an advisor into a writer. If Sol implemented a risky change, prefer a fresh non-author Astra reviewer, not an authoring session. Critique does not replace acceptance review.
 
 ### Scale the team to the work
 

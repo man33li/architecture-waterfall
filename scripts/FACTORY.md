@@ -53,6 +53,8 @@ This is cooperative concurrency control, **not OS-wide locking**. Unmanaged shel
 
 ## Pi staging and verification
 
+For an existing compatible design release use `node scripts/pi/stage.mjs --upgrade "$ACTIVE_RELEASE" "$DEST"` instead of rebuilding from the older base. Choose an unused sibling directory. This preserves the active helper, contract stamps and host fixes. For the two worker trials set `AW_DESIGN_BASE="$ACTIVE_RELEASE"` in the environment to exercise that path. Staging never changes global settings or worker profiles. Before activation, back up any existing same-named files and copy the two Markdown profiles from `$DEST/profiles/` to the Pi user agent directory (normally `~/.pi/agent/agents/`). Roll back the profiles with the loader. Keep the existing role grants unchanged.
+
 Staging takes the **Codebase and API design** section from the portable `SKILL.md` and sends it alongside Return 4's seven questions to main and fresh native workers. Workers do not receive main's dispatch procedure. On `pi-subagents` 0.91.0 the host sets top-level `context: "fresh"` for builders, testers and reviewers, even if the package default prefers a fork. Omission and explicit `fresh` are equivalent. A fork, nested launch or execution override is rejected before consuming a grant. This isolates chat history, not the agent profile's own project settings.
 
 The installer ships **source**, not Pi runtime hooks. The native bridge is an overlay for the user's compatible Linux `standing-delegation-v1` Pi runtime with `pi-subagents` and its existing scoped worker profiles. It is not a standalone Pi extension or portable sandbox. Requires Node, GNU patch, a C compiler, Rust and the existing host. From a clean source checkout:
@@ -66,6 +68,7 @@ python3 tests/pi/journey_trial.py
 python3 tests/pi/worker_trial.py
 python3 tests/pi/reviewer_trial.py
 python3 tests/pi/reviewer_trial.py --with-blackhole  # optional, requires pi-blackhole
+python3 tests/pi/reviewer_trial.py --critic
 node tests/pi/boundaries.mjs
 python3 tests/pi/tester_trial.py    # Linux Xvfb, bubblewrap, X11 headers and libraries
 ```

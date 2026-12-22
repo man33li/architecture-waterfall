@@ -133,8 +133,9 @@ export function rejectedLaunch(root, session, event) {
   const p = event.input;
   if (event.toolName !== 'subagent' || p.agent !== 'workflow-builder' || !event.isError ||
       !p.cwd || event.details?.asyncId || event.details?.runId || event.details?.results?.length) return;
-  const message = event.content.find(c => c.type === 'text')?.text ?? '';
-  if (!/^(?:subagent: unknown options key |Unknown agent 'workflow-builder'\\.|Agent 'workflow-builder' is disabled by a settings override\\.)/.test(message)) return;
+  const first = event.content.find(c => c.type === 'text')?.text?.split('\n', 1)[0] ?? '';
+  if (!first.startsWith('subagent: unknown options key ') &&
+      !/^(?:Unknown agent: workflow-builder(?:\. Did you mean .+)?|Unknown agent 'workflow-builder'\.(?: Did you mean .+)?|(?:Unknown agent: workflow-builder|Agent 'workflow-builder') is disabled by a settings override\.)$/.test(first)) return;
   const lane = authorizeLane(p.cwd);
   const marker = readPrivate(lane.dir, 'dispatched', 8192);
   const dispatch = JSON.parse(marker);

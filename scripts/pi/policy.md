@@ -8,4 +8,6 @@ Group coupled files by a stable business rule in `contracts` before fan-out. One
 
 Use `subagent_status({view:"fleet"})` on demand. For a manual UI criterion, use the separately authorized tester on the matching application. An observation must identify the actual journey and outcome; the tracker does not decide what counts as a valid environment. If that surface cannot be exercised, keep the criterion open.
 
-On Pi use `astra` for architecture advice, `luna` for scouting, `terra` for proposals and `sol` for non-author review. These four are read-only. Dispatch edits only to `workflow-builder` and independent UI work to `workflow-tester` within their grants. The host owns each profile's model and thinking level. Do not send execution overrides to impersonate a specialist.
+### Native role routing
+
+On Pi use `astra` for planning, `luna` for scouting, `terra` for proposals, `sol` for independent review and `workflow-critic` for disputed architectural assumptions. All five are read-only. Use `workflow-builder` for ordinary edits or `workflow-complex-builder` for complex implementation under the same scoped lane protocol. Dispatch independent UI work to `workflow-tester`. The host owns model and effort selection. Do not send execution overrides or widen a grant to imitate a specialist.

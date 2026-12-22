@@ -1,0 +1,77 @@
+--- a/native-host.mjs
++++ b/native-host.mjs
+@@ -6,11 +6,11 @@
+ import { authorizeLane, builderTools, checkedText, discardUnpublished, laneReservation, newPrivate, readPrivate, requireThat } from './builder/lane.mjs';
+ import { authorizeProjectDispatch, policyFor, prepareProjectLane } from './builder/project-policy.mjs';
+ import { binding, sealHandoff } from './handoff.mjs';
+-import { reserve } from './factory/coordination.mjs';
++import { builderProfiles, reserve } from './factory/coordination.mjs';
+ import { AGENT as testerAgent, BINDING as testerBinding, TOOL as testerTool, dispatch as dispatchTester } from './tester/grant.mjs';
+ 
+ const dir = path.dirname(fileURLToPath(import.meta.url));
+-const readers = ['astra', 'luna', 'sol', 'terra'];
++const readers = ['astra', 'luna', 'sol', 'terra', 'workflow-critic'];
+ const readTools = ['read', 'grep', 'find', 'ls', 'recall'];
+ const keysOnly = (o, allowed) => o && Object.keys(o).every(k => allowed.includes(k));
+ const fail = reason => ({ block: true, reason });
+@@ -41,7 +41,7 @@
+   }
+   // Logical completion and a stop acknowledgement do not prove the writer is gone.
+   pi.events.on('subagent:async-started', event => {
+-    if (event?.agent !== 'workflow-builder' || event.mode !== 'single' || !event.toolCallId || !event.sessionId) return;
++    if (!builderProfiles.includes(event?.agent) || event.mode !== 'single' || !event.toolCallId || !event.sessionId) return;
+     try {
+       const g = laneReservation(event.cwd);
+       const marker = readPrivate(g.dir, 'dispatched', 8192), dispatch = JSON.parse(marker);
+@@ -75,7 +75,7 @@
+         extensions: [{ id: 'lean-child-boundary', path: path.join(dir, 'child-policy.mjs') }, { id: 'lean-builder-tools', path: path.join(dir, 'builder/child.mjs') },
+           { id: 'lean-tester-tool', path: path.join(dir, 'tester/child.mjs') }] }));
+       registrations.push(ceilings.registerSubagentCapabilityCeiling({ sessionId, source: 'lean-workflow', ceiling: {
+-        allowedAgents: [...readers, 'workflow-builder', testerAgent], allowedTools: [...readTools, ...builderTools, testerTool],
++        allowedAgents: [...readers, ...builderProfiles, testerAgent], allowedTools: [...readTools, ...builderTools, testerTool],
+       } }));
+       bridgeProblem = '';
+     } catch (error) { if (current === epoch) release(error.message); }
+@@ -111,7 +111,7 @@
+     if (bridgeProblem) return fail('Required child policy unavailable: ' + bridgeProblem);
+     if (e.parentToolCallId || typeof p?.task !== 'string' || !p.task.trim()) return fail('Use a direct native launch with an explicit assignment.');
+     if (p.context !== undefined && p.context !== 'fresh') return fail('Use fresh context. Scoped workers cannot inherit the parent conversation.');
+-    if (p?.agent === 'workflow-builder') {
++    if (builderProfiles.includes(p.agent)) {
+       if (!builders) return fail('Builder launches are off. Continue authorized work inline.');
+       if (factory.paused()) return fail('The operator aborted the run. Do not relaunch on a worker wake.');
+       if (p.async !== true || !keysOnly(p, ['agent','task','cwd','async','options','context'])) return fail('Expected a direct async native builder, no execution overrides');
+--- a/extension.mjs
++++ b/extension.mjs
+@@ -72,7 +72,7 @@
+         if (!yes) return result('No policy change approved. Continue other authorized work.');
+         requireThat(ctx.isProjectTrusted() && buildersAvailable(), 'Project trust or launch availability changed');
+         replacePolicy(ctx.cwd, expected, next);
+-        return result('Approved for this project. Dispatch direct async workflow-builder leaves with options.builderLane { id, files, write, create?, tests? }. No private paths need to be relayed.');
++        return result('Approved for this project. Dispatch workflow-builder or workflow-complex-builder directly with async:true and options.builderLane { id, files, write, create?, tests? }. No private paths need to be relayed.');
+       } catch (error) { return result(error.message, true); }
+     },
+   });
+--- a/factory/coordination.mjs
++++ b/factory/coordination.mjs
+@@ -129,15 +129,17 @@
+   return workers.length;
+ }
+ 
++export const builderProfiles = Object.freeze(['workflow-builder', 'workflow-complex-builder']);
++
+ // No clock-based reclamation. Only a confirmed non-launch can retire an
+ // already published marker without the child's normal termination receipt.
+ export function rejectedLaunch(root, session, event) {
+   const p = event.input;
+-  if (event.toolName !== 'subagent' || p.agent !== 'workflow-builder' || !event.isError ||
++  if (event.toolName !== 'subagent' || !builderProfiles.includes(p.agent) || !event.isError ||
+       !p.cwd || event.details?.asyncId || event.details?.runId || event.details?.results?.length) return;
+   const first = event.content.find(c => c.type === 'text')?.text?.split('\n', 1)[0] ?? '';
+-  if (!first.startsWith('subagent: unknown options key ') &&
+-      !/^(?:Unknown agent: workflow-builder(?:\. Did you mean .+)?|Unknown agent 'workflow-builder'\.(?: Did you mean .+)?|(?:Unknown agent: workflow-builder|Agent 'workflow-builder') is disabled by a settings override\.)$/.test(first)) return;
++  const unknown = new RegExp(`^(?:Unknown agent: ${p.agent}(?:\\. Did you mean .+)?|Unknown agent '${p.agent}'\\.(?: Did you mean .+)?|(?:Unknown agent: ${p.agent}|Agent '${p.agent}') is disabled by a settings override\\.)$`);
++  if (!first.startsWith('subagent: unknown options key ') && !unknown.test(first)) return;
+   const lane = authorizeLane(p.cwd);
+   const marker = readPrivate(lane.dir, 'dispatched', 8192);
+   const dispatch = JSON.parse(marker);

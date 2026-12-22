@@ -60,7 +60,7 @@ def exercise(rpc, _lanes):
              revisit='After the migration', files=[SHARED])
     rpc.tool('aw_recall', query='billing')
     require(rpc.fixture.recalled, 'no source-bound project note reached main')
-    args = {'agent': 'sol', 'async': True, 'task': f'Independently inspect rounding in {SHARED}'}
+    args = {'agent': rpc.fixture.profile, 'async': True, 'task': f'Independently inspect rounding in {SHARED}'}
     rpc.tool('subagent', **args, context='fork', expected_error='fresh context')
     rpc.tool('subagent', **args, context='fresh', options={'agentScope':'project'}, expected_error='reviewer options')
     rpc.tool('subagent', **args)
@@ -73,5 +73,8 @@ def exercise(rpc, _lanes):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--with-blackhole', action='store_true')
-    Review.blackhole = parser.parse_args().with_blackhole
+    parser.add_argument('--critic', action='store_true')
+    options = parser.parse_args()
+    Review.profile = 'workflow-critic' if options.critic else 'sol'
+    Review.blackhole = options.with_blackhole
     main(Review, exercise, prepare)

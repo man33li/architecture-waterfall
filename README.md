@@ -87,7 +87,7 @@ For Pi, merge the following keys into the existing `~/.pi/agent/settings.json` *
 }
 ```
 
-The Pi overlay sends the role table to main only. The agent profiles still determine actual worker models, effort and tools. In particular, `terra` is a read-only advisor, while `workflow-builder` is the scoped implementation role.
+The Pi overlay sends the nine-role table to main only. Profiles determine actual worker models, effort and tools. `terra` and `sol` remain read-only. Use `workflow-builder` for ordinary work and [workflow-complex-builder](scripts/pi/profiles/workflow-complex-builder.md) for difficult implementation under the **same** grant. The [architectural critic](scripts/pi/profiles/workflow-critic.md) challenges disputed designs without edits or approval authority. No specialist is mandatory. Follow [Pi staging](scripts/FACTORY.md#pi-staging-and-verification) to enable both.
 
 ## Designing for the next caller
 
