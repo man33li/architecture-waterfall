@@ -172,7 +172,7 @@ class RPC:
             self.send(type='extension_ui_response', id=event['id'], confirmed=True)
         return event
 
-    def tool(self, name, *, conflict=False, stale=False, **args):
+    def tool(self, name, *, expected_error=None, **args):
         ident = f'call_trial_{next(self.ids):03d}'
         self.fixture.pending = (ident, name, args)
         self.send(type='prompt', id=ident, message=ident, streamingBehavior='followUp')
@@ -185,19 +185,18 @@ class RPC:
                 if msg['role'] == 'toolResult' and msg['toolCallId'] == ident:
                     result = text(msg)
                     require(msg['toolName'] == name, 'wrong tool result')
-                    if stale:
-                        require(msg['isError'] and 'source drift' in result.lower(), 'stale diff was accepted')
-                    elif conflict:
-                        require(msg['isError'] and 'conflict' in result.lower(), f'writer not rejected for conflict: {result[:200]}')
+                    if expected_error:
+                        require(msg['isError'] and expected_error in result.lower(),
+                                f'{name} expected refusal for {expected_error}: {result[:200]}')
                     else:
                         require(not msg['isError'], f'{name} failed: {result[:300]}')
             if event.get('type') == 'agent_settled' and result is not None:
                 return result
 
     def launch(self, worker, inputs, output, *, conflict=False):
-        self.tool('subagent', agent='workflow-builder', task=f'trial-child:{worker}: {worker}-brief-canary',
+        self.tool('subagent', agent='workflow-builder', context='fresh', task=f'trial-child:{worker}: {worker}-brief-canary',
                   options={'builderLane': dict(id=worker, files=inputs, write=[output])},
-                  conflict=conflict, **{'async': True})
+                  expected_error='conflict' if conflict else None, **{'async': True})
         if not conflict:
             deadline = time.monotonic() + 20
             while not self.fixture.held[worker].is_set():
@@ -208,6 +207,10 @@ def exercise(rpc, lanes):
     repo = rpc.repo
     rpc.tool('builder_policy', action='request', write=['src/'])
     require(rpc.approved, 'missing native approval')
+    rpc.tool('subagent', agent='workflow-builder', context='fork', task='Do not share the parent session',
+             options={'builderLane': dict(id='alpha', files=[SHARED], write=[OUTPUTS['alpha'][0]])},
+             expected_error='fresh context', **{'async': True})
+    require(not (lanes / 'alpha').exists(), 'fork request consumed a lane before authorization')
     alternate = 'src/third.txt'
     (repo / alternate).write_text('unchanged\n')
     rpc.tool('aw_plan', goal='Calculate combined totals', artifact='', design='Compute sums in integer units',
@@ -219,7 +222,7 @@ def exercise(rpc, lanes):
     require(not (lanes / 'charlie/dispatched').exists(), 'conflicting writer was dispatched')
     rpc.launch('delta', [], alternate, conflict=True)
     require(not (lanes / 'delta/dispatched').exists(), 'different path bypassed the business contract')
-    rpc.tool('write', path=alternate, content='incompatible', conflict=True)
+    rpc.tool('write', path=alternate, content='incompatible', expected_error='conflict')
     require((repo / alternate).read_text() == 'unchanged\n', 'main wrote across a business claim')
     for worker, (path, proposal) in OUTPUTS.items():
         lane = lanes / worker
@@ -254,7 +257,7 @@ def exercise(rpc, lanes):
     # original proposal must flag both its changed target and its stale input.
     revised = 'round each line before summing\n'
     rpc.tool('write', path=SHARED, content=revised)
-    stale = rpc.tool('builder_handoff', id='alpha', stale=True)
+    stale = rpc.tool('builder_handoff', id='alpha', expected_error='source drift')
     require(SHARED in stale and OUTPUTS['alpha'][0] in stale and (repo / SHARED).read_text() == revised,
             'stale shared input not reported or overwritten')
     print('Native retirement, main integration, released shared write and stale handoff detection passed.')
@@ -278,6 +281,8 @@ def configure(root, port):
                              (AGENT / 'agents/workflow-builder.md').read_text(), flags=re.M)
     require(count == 1, 'could not isolate builder model')
     (agent / 'agents/workflow-builder.md').write_text(profile)
+    (agent / 'extensions/subagent').mkdir()
+    (agent / 'extensions/subagent/config.json').write_text(json.dumps({'defaultSubagentContext': 'fork'}))
     (agent / 'settings.json').write_text(json.dumps({'compaction': {'enabled': False}, 'defaultThinkingLevel': 'off'}))
     provider = dict(api='openai-completions', apiKey='loopback-only', baseUrl=f'http://127.0.0.1:{port}/v1',
                     models=[{'id': 'fixture'}])

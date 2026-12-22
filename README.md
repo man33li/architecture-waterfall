@@ -73,6 +73,12 @@ Classic Waterfall supplies phase ownership; Lean Waterfall scales coordination t
 
 This is the **portable skill**, not a Pi extension. It does not install worker profiles, a scheduler, a sandbox, an automatic memory hook or a `law.py` ledger. Use the host's existing capabilities and the project's actual acceptance procedure. If a required reviewer or runtime is unavailable, that verdict remains open.
 
+## Designing for the next caller
+
+[Codebase and API design](SKILL.md#codebase-and-api-design) starts from how the product is used. For example, if a worker can finish rendering before the display has presented the frame, represent **rendered** and **presented** separately. Let the compositor confirm presentation. Check that a late or failed presentation never reports success. A comment telling every caller to wait is a weaker safeguard.
+
+Keep `AGENTS.md` optional and focused on project-specific guidance. Prefer a clear API and a narrow executable check over a new warning for each mistake. The skill discourages narration, not useful public contracts or safety explanations. It does not count comments, delete files or impose a generic architecture linter.
+
 ## Product tracking and shared work
 
 The [factory tools](scripts/FACTORY.md) turn one plan into product requirements (PRD), technical requirements (TRD), decision records (ADRs), dependencies and artifact-bound check results. Parallel builders can use a project-local reader/writer coordinator for files **and** related business rules. A completed worker never closes the product.

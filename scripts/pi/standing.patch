@@ -43,16 +43,23 @@
  import { AGENT as testerAgent, BINDING as testerBinding, TOOL as testerTool, dispatch as dispatchTester } from './tester/grant.mjs';
  
  const dir = path.dirname(fileURLToPath(import.meta.url));
-@@ -15,7 +16,7 @@
+@@ -14,8 +15,14 @@
+ const keysOnly = (o, allowed) => o && Object.keys(o).every(k => allowed.includes(k));
  const fail = reason => ({ block: true, reason });
  
++function useFreshProfile(call, bindings) {
++  call.context = 'fresh';
++  call.options = { agentScope: 'user' };
++  if (bindings) call.options.extensionBindings = bindings;
++}
++
  // Shared native worker boundary. Neither profile can widen the host's child grants.
 -export default function nativeHost(pi, { name, prompt, proofRunner, projectPolicy, workerContext }) {
 +export default function nativeHost(pi, { name, prompt, proofRunner, projectPolicy, workerContext, factory }) {
    let registrations = [], epoch = 0, bridgeProblem = 'not initialized';
    const preference = 'lean-workflow.builders.v1';
    let builders = true;
-@@ -29,6 +30,7 @@
+@@ -29,6 +36,7 @@
          proof.instances.some(p => p.kind === 'pi-writer' && p.processTree?.state !== 'observed')) return;
      if (readPrivate(dispatch.dir, 'dispatched', 8192) === dispatch.marker) {
        newPrivate(dispatch.dir, 'native-retired', dispatch.marker);
@@ -60,7 +67,7 @@
      }
    }
    // Logical completion and a stop acknowledgement do not prove the writer is gone.
-@@ -95,15 +97,17 @@
+@@ -95,15 +103,19 @@
      if (n === 'subagent' && p?.action === 'list' && keysOnly(p, ['action'])) return;
      if (n === 'subagents_enable' && keysOnly(p, [])) return;
      if (!ctx.isProjectTrusted()) return fail('Project trust required for this operation');
@@ -71,16 +78,19 @@
      if (['status', 'result', 'stop'].includes(p?.action) && keysOnly(p, ['action', 'id'])) return;
      if (p?.action === 'status' && p.options?.view === 'fleet' && keysOnly(p, ['action', 'options']) && keysOnly(p.options, ['view'])) return;
      if (bridgeProblem) return fail('Required child policy unavailable: ' + bridgeProblem);
++    if (e.parentToolCallId || typeof p?.task !== 'string' || !p.task.trim()) return fail('Use a direct native launch with an explicit assignment.');
++    if (p.context !== undefined && p.context !== 'fresh') return fail('Use fresh context. Scoped workers cannot inherit the parent conversation.');
      if (p?.agent === 'workflow-builder') {
        if (!builders) return fail('Builder launches are off. Continue authorized work inline.');
-+      if (factory.paused()) return fail('The operator aborted the run. Do not relaunch on a worker wake.');
-       if (e.parentToolCallId || p.async !== true || typeof p.task !== 'string' || !p.task.trim() || !keysOnly(p, ['agent','task','cwd','async','options'])) return fail('Expected a direct async native builder, no execution overrides');
+-      if (e.parentToolCallId || p.async !== true || typeof p.task !== 'string' || !p.task.trim() || !keysOnly(p, ['agent','task','cwd','async','options'])) return fail('Expected a direct async native builder, no execution overrides');
 -      let handoff, reserved;
++      if (factory.paused()) return fail('The operator aborted the run. Do not relaunch on a worker wake.');
++      if (p.async !== true || !keysOnly(p, ['agent','task','cwd','async','options','context'])) return fail('Expected a direct async native builder, no execution overrides');
 +      let handoff, reserved, cancelClaim;
        try {
          const started = performance.now();
          if (p.options !== undefined) {
-@@ -111,7 +115,6 @@
+@@ -111,7 +123,6 @@
            ctx.signal?.throwIfAborted();
            p.cwd = reserved = prepareProjectLane(ctx.cwd, p.options.builderLane);
          }
@@ -88,7 +98,7 @@
          const lane = authorizeLane(p.cwd);
          if (lane.source !== fs.realpathSync(ctx.cwd)) return fail('Grant belongs to a different source checkout');
          const managed = lane.policy?.startsWith('project-v1:');
-@@ -125,6 +128,9 @@
+@@ -125,6 +136,9 @@
          ctx.signal?.throwIfAborted();
          if (!builders || bridgeProblem || !ctx.isProjectTrusted() || lane.source !== fs.realpathSync(ctx.cwd) ||
              JSON.stringify(authorizeLane(p.cwd)) !== JSON.stringify(lane)) throw Error('Builder grant changed before dispatch');
@@ -98,7 +108,7 @@
          const publish = () => newPrivate(lane.dir, 'dispatched', JSON.stringify({
            // The native scheduler identifies persisted sessions by their session file.
            session: ctx.sessionManager.getSessionId(), nativeParent: ctx.sessionManager.getSessionFile(), call: e.toolCallId, preparedMs,
-@@ -136,14 +142,20 @@
+@@ -136,14 +150,18 @@
            publish();
          }
          p.task += `\n\nHost lane scope (not expandable): read ${lane.files.join(', ')}; write ${lane.write.join(', ')}; create ${(lane.create ?? []).join(', ') || 'none'}; permitted checks ${Object.keys(lane.tests).join(', ') || 'none (implementation-only)'}.'`;
@@ -108,9 +118,8 @@
 +        factory.refresh(ctx);
          p.label = lane.id;
 -        p.options = { agentScope:'user', context:'fresh' };
-+        p.context = 'fresh';
-+        p.options = { agentScope:'user' };
-         if (handoff) p.options.extensionBindings = { [binding]: handoff.ticket };
+-        if (handoff) p.options.extensionBindings = { [binding]: handoff.ticket };
++        useFreshProfile(p, handoff && { [binding]: handoff.ticket });
          return;
        } catch (err) {
          handoff?.close();
@@ -121,27 +130,43 @@
            try { discardUnpublished(reserved); }
            catch (cleanup) { detail = ` Unpublished copy retained: ${cleanup.message}.`; }
          }
-@@ -154,7 +166,9 @@
-       if (e.parentToolCallId || p.async !== true || typeof p.task !== 'string' || !p.task.trim() || !keysOnly(p, ['agent','task','cwd','async'])) return fail('Expected a direct async native tester with one approved application lane and no overrides');
+@@ -151,17 +169,17 @@
+       }
+     }
+     if (p?.agent === testerAgent) {
+-      if (e.parentToolCallId || p.async !== true || typeof p.task !== 'string' || !p.task.trim() || !keysOnly(p, ['agent','task','cwd','async'])) return fail('Expected a direct async native tester with one approved application lane and no overrides');
++      if (p.async !== true || !keysOnly(p, ['agent','task','cwd','async','context'])) return fail('Expected a direct async native tester with one approved application lane and no overrides');
        try {
          const g = dispatchTester(p.cwd, ctx.cwd);
 -        p.options = { agentScope: 'user', context: 'fresh', extensionBindings: {
 +        p.task += factory.tester(ctx, g);
-+        p.context = 'fresh';
-+        p.options = { agentScope: 'user', extensionBindings: {
++        useFreshProfile(p, {
            [testerBinding]: { role: 'application-tester', cwd: g.cwd, grantDigest: g.grantDigest },
-         } };
+-        } };
++        });
          return;
-@@ -189,7 +203,8 @@
+       } catch (err) { return fail(`Application test not admitted: ${err.message}`); }
+     }
+-    if (readers.includes(p?.agent) && typeof p.task === 'string' && p.task.trim() &&
+-        keysOnly(p, ['agent', 'task', 'async', 'cwd', 'label', 'title', 'options'])) {
++    if (readers.includes(p.agent) && keysOnly(p, ['agent', 'task', 'async', 'cwd', 'label', 'title', 'options', 'context'])) {
+       const options = p.options === undefined ? {} : p.options;
+       if (!options || typeof options !== 'object' || Array.isArray(options) ||
+           !keysOnly(options, ['label', 'title', 'agentScope', 'context', 'inheritSkills']) ||
+@@ -188,11 +206,8 @@
+       }
        if (title !== undefined) p.label = label;
        delete p.title;
-       // Only display metadata reaches the native tool. Execution options are still host-owned.
+-      // Only display metadata reaches the native tool. Execution options are still host-owned.
 -      p.options = { agentScope: 'user', context: 'fresh' };
-+      p.context = 'fresh';
-+      p.options = { agentScope: 'user' };
-       if (p.agent === 'sol') p.options.extensionBindings = { 'lean-workflow/1': { role: 'implementation-reviewer' } };
-       // Read-only briefs have no host-approved file subset. Do not infer one
-       // from task text or include private memory in a broad reviewer context.
+-      if (p.agent === 'sol') p.options.extensionBindings = { 'lean-workflow/1': { role: 'implementation-reviewer' } };
+-      // Read-only briefs have no host-approved file subset. Do not infer one
+-      // from task text or include private memory in a broad reviewer context.
++      // A read-only brief is not a file grant. Never send it a private memory ticket.
++      useFreshProfile(p, p.agent === 'sol' ? { 'lean-workflow/1': { role: 'implementation-reviewer' } } : undefined);
+       return;
+     }
+     return fail('Use a named read-only leaf or an operator-granted native builder or tester; no unrestricted workflow, profile override or worker resume');
 --- a/child-policy.mjs
 +++ b/child-policy.mjs
 @@ -5,6 +5,7 @@
@@ -272,3 +297,13 @@
          return { content: [{ type: 'text', text: `Isolated UI after ${args.op}; application sha256 ${g.version}` },
            { type: 'image', data: image, mimeType: 'image/png' }] };
        } catch (err) {
+--- a/design.mjs
++++ b/design.mjs
+@@ -11,5 +11,6 @@
+     }
+     questions.push(`- ${title.slice(4)}: ${question.slice(14).replace(/\s+/g, ' ').trim()}`);
+   }
+-  return `### Return 4 review questions\n\n${questions.join('\n')}`;
++  const design = readFileSync(new URL('./factory/design.md', import.meta.url), 'utf8').trimEnd();
++  return `${design}\n\n### Return 4 review questions\n\n${questions.join('\n')}`;
+ }

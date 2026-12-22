@@ -11,6 +11,9 @@ const base = fs.realpathSync(source), aw = fs.realpathSync(binary);
 const dest = path.join(fs.realpathSync(path.dirname(target)),path.basename(target));
 if (dest === base || dest.startsWith(base + path.sep)) throw Error('Stage outside the existing release');
 fs.accessSync(aw,fs.constants.X_OK);
+const portable = fs.readFileSync(path.join(here, '../../SKILL.md'), 'utf8');
+const [design] = portable.match(/^## Codebase and API design\r?\n[\s\S]*?(?=^## )/m) ?? [];
+if (!design) throw Error('Missing shared design section in portable SKILL.md');
 fs.mkdirSync(dest,{mode:0o700});
 try {
   for (const file of ['extension.mjs','native-host.mjs','child-policy.mjs','design.mjs','handoff.mjs','memory.mjs',
@@ -20,6 +23,7 @@ try {
   fs.mkdirSync(path.join(dest,'bin'));
   fs.copyFileSync(aw, path.join(dest,'bin/aw'));
   fs.mkdirSync(path.join(dest,'factory'));
+  fs.writeFileSync(path.join(dest,'factory','design.md'), design.trimEnd() + '\n');
   for (const name of ['monitor','coordination','service','widget','witness']) {
     fs.copyFileSync(path.join(here, name+'.mjs'),path.join(dest,'factory',name+'.mjs'));
   }
