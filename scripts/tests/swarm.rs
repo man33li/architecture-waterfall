@@ -271,6 +271,80 @@ fn plan_changes_cannot_rebind_a_live_file_or_remove_a_live_dependency() {
 }
 
 #[test]
+fn agreeing_to_a_changed_contract_cannot_displace_a_live_owner() {
+    let home = tempdir().unwrap();
+    let root = project(home.path(), "repo");
+    let original = success(flow(&root, plan("billing")));
+    let stamp =
+        || call(&root, json!({"op":"contract_stamp","files":["api"]}))["contractStamp"].clone();
+    let initial = stamp();
+    let mut proposed = plan("billing");
+    proposed["contracts"][0]["rule"] = json!("Use tax-inclusive line prices");
+    proposed["brief"] = json!({"journey":"See the final price before checkout"});
+    proposed["expectedRevision"] = original["revision"].clone();
+    let draft = success(flow(&root, proposed));
+    assert_eq!(draft["phase"], "Plan");
+    assert_eq!(stamp(), initial);
+    let approve = json!({"op":"approve","run":"billing","expectedRevision":draft["revision"]});
+    let lane = call(&root, acquire("another", "reader", &["api"], &[]));
+    assert_eq!(flow(&root, approve.clone()).status.code(), Some(2));
+    assert_eq!(stamp(), initial);
+    assert_eq!(
+        success(flow(&root, json!({"op":"status","run":"billing"}))),
+        draft
+    );
+    call(&root, acquire("other", "writer", &[], &["help"]));
+    call(&root, authorized(&lane, "release", "another", "reader"));
+    assert_eq!(success(flow(&root, approve))["phase"], "Build");
+    assert_ne!(stamp(), initial);
+    call(&root, acquire("next", "reader", &["api"], &[]));
+    reject(&root, acquire("other", "writer2", &[], &["model"]));
+}
+
+#[test]
+fn handoff_stamp_tracks_effective_contracts_across_runs_after_release() {
+    let home = tempdir().unwrap();
+    let root = project(home.path(), "repo");
+    let stamp =
+        || call(&root, json!({"op":"contract_stamp", "files":["api"]}))["contractStamp"].clone();
+    assert!(stamp().is_null());
+    success(flow(&root, plan("owner")));
+    let mut request = acquire("unplanned", "worker", &[], &["api"]);
+    request["capture_contracts"] = json!(true);
+    let lease = call(&root, request);
+    let original = lease["contractStamp"].clone();
+    assert!(original.is_string());
+    assert_eq!(original, stamp());
+    success(flow(&root, plan("duplicate")));
+    assert_eq!(
+        original,
+        stamp(),
+        "identical links from a second run are not drift"
+    );
+    let mut expanded = plan("duplicate");
+    expanded["contracts"][0]["files"] = json!(["model", "api", "not-assigned"]);
+    assert_eq!(flow(&root, expanded.clone()).status.code(), Some(2));
+    assert_eq!(original, stamp());
+    call(&root, authorized(&lease, "release", "unplanned", "worker"));
+    success(flow(&root, expanded));
+    assert_ne!(
+        original,
+        stamp(),
+        "changed contract membership outside the lane is drift"
+    );
+    success(flow(&root, plan("duplicate")));
+    assert_eq!(original, stamp());
+    let mut new_rule = plan("owner");
+    new_rule["contracts"][0]["rule"] = json!("Round before checkout");
+    success(flow(&root, new_rule));
+    assert_ne!(
+        original,
+        stamp(),
+        "a rule change in another run is drift even when files match"
+    );
+}
+
+#[test]
 fn cancel_fences_unpublished_acquisitions_before_or_after_commit() {
     let home = tempdir().unwrap();
     let root = project(home.path(), "repo");

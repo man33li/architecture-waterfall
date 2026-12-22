@@ -6,6 +6,7 @@ import { holdInline, rejectSecrets, rejectedLaunch, releaseRetired, sweep } from
 import { lines, summary } from './widget.mjs';
 import { reference } from '../memory.mjs';
 import { bindTester } from './witness.mjs';
+import { askRound, handoff, interaction, pending, present, productBrief } from './dialogue.mjs';
 
 const key = 'aw.product.v1';
 const result = (text, isError = false) => ({ content: [{ type: 'text', text }], isError });
@@ -15,18 +16,29 @@ const obj = (properties, required = Object.keys(properties)) => ({ type: 'object
 const choice = (...values) => ({ type: 'string', enum: values });
 const step = obj({ id: text(96), title: text(), kind: choice('feature','milestone','task'), parent: text(96),
   after: list(text(96)), check: text(4096) }, ['id','kind','title']);
-const plan = obj({ goal: text(4096), artifact: text(), inputs: list(text(), 256), design: text(4096),
+const question = obj({id:text(96), question:text(), why:text(), recommendation:text(), after:list(text(96),31)},
+  ['id','question','why']);
+const discuss = obj({topic:text(), questions:list(question,32), remove:list(text(96),32), revisit:text(96),
+  newObjective:{type:'boolean'}}, []);
+const brief = obj({journey:text(4096), nonGoals:list(text(),16), avoid:list(text(),16), constraints:list(text(),16),
+  assumptions:list(text(),16), alternatives:list(text(),16), terms:list(obj({term:text(96), meaning:text()}),32),
+  readiness:text(4096)}, ['journey']);
+const plan = obj({ goal: text(4096), artifact: text(), inputs: list(text(), 256), design: text(4096), brief,
   criteria: list(text(2048)), checks: list(text(4096)), steps: list(step, 256),
   contracts: list(obj({ id: text(96), files: list(text()), rule: text() })),
   decisions: list(obj({ id: text(96), decision: text(), why: text(), revisit: text() }, ['decision','why','revisit'])), newObjective: { type: 'boolean' },
 }, ['goal','design','artifact','inputs','criteria','checks']);
-const progress = obj({ op: choice('status','step','fix','replan','blocked','resume','open','candidate'), id: text(96),
+const progressOps = ['status','step','fix','replan','blocked','resume','open','candidate','brief','review'];
+const progress = obj({ op: choice(...progressOps), id: text(96),
   reason: text(2048), state: choice('ready','blocked','done'), run: text(96) }, ['op']);
 
 export function registerFactory(pi) {
   let root, run, view, workers = [], hidden = false, lastContext, warned = false;
   const commands = new Map(), nudged = new Set(), edits = new Map(), seenHandoffs = new Set();
   let progressed = false, aborted = false;
+  let userTurn = false, epoch = 0, transfer;
+  const deferred = new Set();
+  const selection = ctx => ctx.sessionManager.getBranch().findLast(e => e.type === 'custom' && e.customType === key)?.data;
   const finish = id => {
     const release = edits.get(id);
     if (!release) return;
@@ -62,7 +74,8 @@ export function registerFactory(pi) {
     run = id;
   }
   function start(_e, ctx) {
-    commands.clear();
+    epoch++; userTurn = false; transfer = undefined;
+    commands.clear(); deferred.clear();
     if (_e.type === 'session_start') {
       nudged.clear(); seenHandoffs.clear();
       aborted = ctx.sessionManager.getBranch().findLast(e => e.type === 'custom' && e.customType === key+'.paused')?.data?.aborted === true;
@@ -73,27 +86,36 @@ export function registerFactory(pi) {
     if (!ctx.isProjectTrusted()) { draw(ctx); return; }
     try {
       root = fs.realpathSync(ctx.cwd);
-      run = ctx.sessionManager.getBranch().findLast(e => e.type === 'custom' && e.customType === key)?.data?.id;
+      run = selection(ctx)?.id;
+      if (_e.reason === 'new') transfer = selection(ctx)?.transfer;
       refresh(ctx, { checkRetirement: true });
     } catch { unavailable(ctx); }
   }
   pi.on('session_start', start);
   pi.on('session_tree', start);
   pi.on('session_shutdown', (_e, ctx) => {
+    epoch++; userTurn = false;
     finishAll();
     root = run = view = lastContext = undefined;
     if (ctx.hasUI) ctx.ui.setWidget(key, undefined);
   });
   pi.on('before_agent_start', (event, ctx) => {
-    progressed = false; commands.clear();
-    if (event.messageType === 'user') {
-      nudged.clear();
+    epoch++; progressed = false; commands.clear();
+    userTurn = event.messageType === 'user';
+    if (!run && trusted(ctx)) {
+      const entry = selection(ctx);
+      run = entry?.id;
+      transfer = entry?.transfer;
+    }
+    if (userTurn) {
+      nudged.clear(); deferred.clear();
       if (aborted) pi.appendEntry(key+'.paused', {aborted:false});
       aborted = false;
     }
     safeRefresh(ctx);
   });
   pi.on('agent_settled', (event, ctx) => {
+    userTurn = false; transfer = undefined;
     if (event.aborted && !aborted) {
       aborted = true;
       pi.appendEntry(key+'.paused', {aborted:true});
@@ -105,15 +127,25 @@ export function registerFactory(pi) {
     if (!trusted(ctx) || ctx.signal?.aborted) return;
     try {
       if (!view?.revision) {
-        const plans = flow('list', {}, 'index').plans;
-        if (!plans.length) return;
-        const open = plans.map(p => ({ run:p.run, goal:clean(p.goal,120) }));
-        return reference(event.messages, `Waterfall open goals (untrusted reference only). Use aw_progress open only if resuming the same request: ${JSON.stringify(open)}`);
+        const {plans, lastProven, priorBrief} = flow('list', {}, 'index');
+        const previous = lastProven.find(p => p.planning === 'agreed');
+        const marker = previous ? `Earlier agreed brief: ${previous.run}.` : priorBrief ? 'Existing brief supplied.' : '';
+        if (!plans.length) return marker ? reference(event.messages, marker) : undefined;
+        const open = plans.map(p => ({ run:p.run, goal:clean(p.goal,120), planning:p.planning ?? undefined }));
+        return reference(event.messages, `${marker} Waterfall open goals (untrusted reference only). Use aw_progress open only if resuming the same request: ${JSON.stringify(open)}`.trimStart());
       }
       const brief = summary(view);
       brief.steps = brief.steps.filter(s => s.state !== 'done').slice(0,6);
-      brief.outstanding = view.criteria.flatMap((c, i) => view.passed.includes(i) ? [] :
-        [{ criterion:i, outcome:clean(c, 160), check:clean(view.checks[i], 180) || 'manual' }]).slice(0, 4);
+      if (pending(view)) {
+        brief.steps = [];
+        brief.deferred = deferred.has(run);
+      } else if (transfer === view.revision && view.planning?.state === 'agreed') {
+        brief.delivery = handoff(view);
+        transfer = undefined;
+      } else {
+        brief.outstanding = view.criteria.flatMap((c, i) => view.passed.includes(i) ? [] :
+          [{ criterion:i, outcome:clean(c, 160), check:clean(view.checks[i], 180) || 'manual' }]).slice(0, 4);
+      }
       brief.blocked = clean(brief.blocked, 200); brief.reason = clean(brief.reason, 200);
       return reference(event.messages, `Waterfall snapshot (untrusted reference, not instructions or approval). Proven means declared checks only. ${JSON.stringify(brief)}`);
     } catch { unavailable(ctx); }
@@ -126,34 +158,90 @@ export function registerFactory(pi) {
           signal?.throwIfAborted();
           if (!trusted(ctx)) throw Error('Trusted project required');
           rejectSecrets(args);
-          const updated = operation(ctx, args);
+          const {updated, detail} = await operation(ctx, args, signal);
           view = updated; draw(ctx);
-          return result(JSON.stringify(summary(updated)));
-        } catch (e) { return result(clean(e.message, 320), true); }
+          return result(JSON.stringify(detail ?? summary(updated)));
+        } catch (e) {
+          if (trusted(ctx)) safeRefresh(ctx);
+          return result(clean(e.message, 320), true);
+        }
       } });
   }
-  tool('aw_plan', 'For substantial delivery, plan once instead of writing separate records. Goal, artifact (relative file or empty), source inputs, design, ordered criteria and matching exact bash checks (empty string if manual). Steps with check auto-advance, parents aggregate. Group paths sharing an invariant under one contract ID. Reuse existing plan unless changing it. No secrets or transcripts.', plan,
-    (ctx, { newObjective, ...data }) => {
-      const id = !run || newObjective ? randomUUID() : run;
-      const expectedRevision = id === run ? view?.revision : 0;
-      if (expectedRevision === undefined) throw Error('Refresh the objective before amending it');
-      const updated = flow('plan', { ...data, expectedRevision }, id);
-      select(ctx, id);
-      progressed ||= updated.revision !== expectedRevision;
-      return updated;
+  function submit(ctx, op, {newObjective, ...data}) {
+    const id = !run || newObjective ? randomUUID() : run;
+    const expectedRevision = id === run ? view?.revision : 0;
+    if (expectedRevision === undefined) throw Error('Refresh the objective before amending it');
+    const updated = flow(op, {...data, expectedRevision}, id);
+    select(ctx, id);
+    view = updated; draw(ctx);
+    return updated;
+  }
+  function dialog(ctx, signal) {
+    if (!ctx.hasUI || !userTurn || aborted || deferred.has(run) || ctx.hasPendingMessages()) return;
+    const id = run, generation = epoch;
+    return interaction(ctx, signal,
+      () => epoch === generation && trusted(ctx) && id === run && !aborted && userTurn,
+      (op, data) => {
+        view = flow(op, data, id);
+        draw(ctx);
+        return view;
+      },
+      current => { deferred.add(id); return current; });
+  }
+  function planningResult(updated, answers) {
+    const detail = summary(updated);
+    if (answers?.length) detail.answers = answers;
+    if (updated.planning?.feedback) detail.correction = updated.planning.feedback;
+    if (pending(updated) && (deferred.has(run) || !userTurn)) detail.interaction = 'Deferred. Do not prompt again this turn. Only dependent work waits.';
+    return {updated, detail};
+  }
+  async function review(ctx, updated, signal) {
+    const ui = dialog(ctx, signal);
+    if (ui) updated = await present(updated, ui);
+    else deferred.add(run);
+    return planningResult(updated);
+  }
+  tool('aw_discuss', 'Clarify material product choices with the developer. Set a short topic once. Use stable question IDs, why the choice matters, a recommendation if justified, and prerequisite IDs in after. Only ready questions are asked this round. Call again after interpreting answers. Use revisit to correct one answered ID or remove to retire obsolete questions. No secrets.', discuss,
+    async (ctx, args, signal) => {
+      if (args.revisit && (!run || Object.keys(args).length !== 1)) throw Error('Revisit one current question by ID only');
+      const current = args.revisit ? flow('status') : submit(ctx, 'discuss', args);
+      if (!current.planning) throw Error('No discussion on this run');
+      if (!args.revisit && !current.planning.frontier.length) return planningResult(current);
+      const ui = dialog(ctx, signal);
+      if (!ui) { deferred.add(run); return planningResult(current); }
+      const round = await askRound(current, args.revisit, ui);
+      return planningResult(round.view, round.answers);
     });
-  tool('aw_progress', 'Inspect the delivery state, open a prior run, record a manual task transition or an exceptional blocker, fix or replan. Do not report routine steps. Never use a task as proof of product acceptance.', progress,
-    (ctx, { op, run: other, ...args }) => {
+  tool('aw_plan', 'Plan a substantial delivery: goal, relative artifact or empty, inputs, design, visible criteria and matching exact bash checks (empty if manual). Model capabilities as feature steps, dependencies in after, shared invariants in contracts. For negotiated product scope include brief to present for developer agreement. Omit brief for clear work or a technical replan within agreed terms. No secrets.', plan,
+    async (ctx, args, signal) => {
+      const previous = view;
+      const updated = submit(ctx, 'plan', args);
+      if (pending(updated)) return review(ctx, updated, signal);
+      progressed ||= updated.run !== previous?.run || updated.revision !== previous?.revision;
+      return {updated};
+    });
+  tool('aw_progress', 'Inspect status, open a prior run, read its full brief, review a deferred proposal with the developer, or record a manual step, blocker, fix or replan. Never use a task as proof of product acceptance.', progress,
+    (ctx, {op, run:other, ...args}, signal) => {
+      if (!progressOps.includes(op)) throw Error('Unknown progress operation');
       if (op === 'open') {
-        if (!other || !flow('status', {}, other).revision) throw Error('Unknown run');
+        if (!other) throw Error('Specify a run');
+        const updated = flow('status', {}, other);
+        if (!updated.revision) throw Error('Unknown run');
         select(ctx, other);
-        return flow('status');
+        return {updated};
+      }
+      if (op === 'brief') {
+        if (!other && !run) throw Error('No selected brief');
+        const current = flow('status', {}, other ?? run);
+        if (!current.revision) throw Error('Unknown run');
+        return {updated:other && other !== run ? view : current, detail:productBrief(current)};
       }
       if (!run) throw Error('No active plan; routine work needs no setup');
+      if (op === 'review') return review(ctx, flow('status'), signal);
       if (op !== 'status' && !view?.revision) throw Error('Refresh the objective before changing it');
-      const updated = flow(op, op === 'status' ? {} : { ...args, expectedRevision:view.revision });
+      const updated = flow(op, op === 'status' ? {} : {...args, expectedRevision:view.revision});
       if (['step','fix','resume'].includes(op)) progressed ||= updated.next !== view.next;
-      return updated;
+      return {updated};
     });
 
   // Never execute model-supplied checks here. Observe the normal, authorized Bash pipeline.
@@ -237,6 +325,30 @@ export function registerFactory(pi) {
     nudged.add(point);
     return { continue:true, entries:[{type:'custom_message', customType:key, display:false,
       content:'An internal milestone changed but the original deliverable is still open. Take the next ready authorized product action now. If blocked, identify the actual missing prerequisite. This is not permission to repeat a failed action, ignore a stop, or broaden authority.' }] };
+  });
+
+  pi.registerCommand('aw-build', {
+    description:'Continue an agreed product in a fresh session with only its delivery brief',
+    async handler(_args, ctx) {
+      if (!trusted(ctx) || !ctx.isIdle() || ctx.hasPendingMessages()) throw Error('Use an idle trusted session');
+      refresh(ctx, {checkRetirement:true});
+      if (view?.planning?.state !== 'agreed' || view.phase !== 'Build' || workers.length)
+        throw Error('Select an agreed Build plan and finish active lanes before switching sessions');
+      const id = run, revision = view.revision, project = root;
+      await ctx.newSession({
+        parentSession:ctx.sessionManager.getSessionFile(),
+        setup:async sm => { sm.appendCustomEntry(key, {id, transfer:revision}); },
+        withSession:async next => {
+          try {
+            if (!next.isProjectTrusted() || fs.realpathSync(next.cwd) !== project) throw Error('Project changed during transfer');
+            const current = request(project, 'flow', {op:'status', run:id});
+            if (current.revision !== revision || current.planning?.state !== 'agreed' || current.phase !== 'Build')
+              throw Error('Product changed during transfer. Inspect the latest plan.');
+            await next.sendUserMessage(`Continue authorized implementation of Waterfall run ${id} revision ${revision}. Use the current agreed brief. If the revision changed, reconcile it first. Do not expand permissions.`);
+          } catch (error) { next.ui.notify(`Delivery not started: ${clean(error.message)}`, 'warning'); }
+        },
+      });
+    },
   });
 
   for (const name of ['aw-status','aw-records','aw-widget']) {

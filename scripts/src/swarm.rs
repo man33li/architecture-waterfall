@@ -51,6 +51,8 @@ enum Request {
         uses: Vec<String>,
         #[serde(default)]
         defines: Vec<String>,
+        #[serde(default)]
+        capture_contracts: bool,
     },
     Probe {
         run: String,
@@ -87,6 +89,9 @@ enum Request {
         run: String,
     },
     Reservations {},
+    ContractStamp {
+        files: Vec<String>,
+    },
 }
 
 fn id(name: &str) -> Result<()> {
@@ -103,17 +108,23 @@ fn id(name: &str) -> Result<()> {
     Ok(())
 }
 
-fn open(root: &Path, name: &str) -> Result<Option<File>> {
+fn file_name(name: &str) -> Result<()> {
     if name == "*"
         || !(1..=4096).contains(&name.len())
-        || name.contains(['\\', ':'])
+        || name.contains('\\')
         || name.chars().any(char::is_control)
+        || (cfg!(windows) && name.contains(':'))
         || name
             .split('/')
             .any(|part| matches!(part, "" | "." | "..") || part.len() > 255)
     {
         return Err("expected a canonical project-relative file path".into());
     }
+    Ok(())
+}
+
+fn open(root: &Path, name: &str) -> Result<Option<File>> {
+    file_name(name)?;
     let mut path = root.to_path_buf();
     let mut parts = name.split('/').peekable();
     while let Some(part) = parts.next() {
@@ -288,17 +299,12 @@ fn grants(reads: Vec<String>, writes: Vec<String>) -> Result<Grants> {
     Ok(requested)
 }
 
-fn claim(
-    db: &Connection,
-    root: &Path,
-    reservation: Option<&str>,
-    files: Grants,
-    mut contracts: Grants,
-) -> Result<()> {
+fn add_linked_contracts(db: &Connection, files: &Grants, contracts: &mut Grants) -> Result<()> {
     // Explicit claims may extend this set, but no caller can omit a dependency
     // by starting a session without a plan or downgrading a write to a use.
     let mut links = db.prepare("SELECT DISTINCT id FROM swarm_contracts WHERE path=?")?;
-    for (path, file) in &files {
+    for (path, file) in files {
+        file_name(path)?;
         let mut rows = links.query([path])?;
         while let Some(row) = rows.next()? {
             let mode = contracts.entry(row.get(0)?).or_default();
@@ -309,8 +315,48 @@ fn claim(
             }
         }
     }
+    Ok(())
+}
+
+// The stamp covers the effective rules and all members of each linked
+// contract, not just visible files or links from the caller's own plan.
+fn contract_stamp(db: &Connection, contracts: &Grants) -> Result<Option<String>> {
+    let mut query = db.prepare(
+        "SELECT DISTINCT path,rule_hash FROM swarm_contracts WHERE id=? ORDER BY path,rule_hash",
+    )?;
+    let mut hash = blake3::Hasher::new();
+    hash.update(b"architecture-waterfall/contract-stamp/v1\0");
+    let mut count = 0;
+    for name in contracts.keys() {
+        let mut rows = query.query([name])?;
+        while let Some(row) = rows.next()? {
+            count += 1;
+            if count > 4096 {
+                return Err("too many business-contract links to certify handoff".into());
+            }
+            let path = row.get_ref(0)?.as_str()?.as_bytes();
+            let rule: Digest = row.get(1)?;
+            for field in [name.as_bytes(), path] {
+                hash.update(&(field.len() as u64).to_le_bytes());
+                hash.update(field);
+            }
+            hash.update(&rule);
+        }
+    }
+    Ok((count != 0).then(|| hash.finalize().to_string()))
+}
+
+fn claim(
+    db: &Connection,
+    root: &Path,
+    reservation: Option<&str>,
+    files: Grants,
+    mut contracts: Grants,
+) -> Result<Grants> {
+    add_linked_contracts(db, &files, &mut contracts)?;
     reserve(db, root, reservation, true, &files)?;
-    reserve(db, root, reservation, false, &contracts)
+    reserve(db, root, reservation, false, &contracts)?;
+    Ok(contracts)
 }
 
 fn reserve(
@@ -599,6 +645,7 @@ pub(crate) fn run(root: &Path, db: &mut Connection, request: Value) -> Result<Va
             write,
             uses,
             defines,
+            capture_contracts,
         } => {
             let token = match token {
                 Some(token) => token,
@@ -609,14 +656,18 @@ pub(crate) fn run(root: &Path, db: &mut Connection, request: Value) -> Result<Va
                 }
             };
             let key = register(&tx, &run, &worker, &token)?;
-            claim(
+            let claims = claim(
                 &tx,
                 root,
                 Some(&key),
                 grants(read, write)?,
                 grants(uses, defines)?,
             )?;
-            json!({"token":token, "reservation":key})
+            let mut reply = json!({"token": token, "reservation": key});
+            if capture_contracts {
+                reply["contractStamp"] = json!(contract_stamp(&tx, &claims)?);
+            }
+            reply
         }
         Request::Probe {
             run,
@@ -661,6 +712,11 @@ pub(crate) fn run(root: &Path, db: &mut Connection, request: Value) -> Result<Va
         }
         Request::Status { run } => status(&tx, root, &run)?,
         Request::Reservations {} => reservations(&tx)?,
+        Request::ContractStamp { files } => {
+            let mut linked = Grants::new();
+            add_linked_contracts(&tx, &grants(files, vec![])?, &mut linked)?;
+            json!({"contractStamp": contract_stamp(&tx, &linked)?})
+        }
     };
     tx.commit()?;
     Ok(result)

@@ -1,0 +1,37 @@
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+// The roles release has a different holdInline ABI from the standing adapter.
+// Only replace a reviewed monitor/widget pair and retain its native dependencies.
+const roles = {
+  'factory/monitor.mjs': 'c6a4a271522784f60136a52f98bed9bd01266d97448e025a14887e10b9cc5c60',
+  'factory/widget.mjs': '0d7dc2cd3bb55520a4130a6a81305864a3cfe6095895765a1d8af63d470826d8',
+  'factory/coordination.mjs': '00fcd56c8faad228c2b440f1309f5ace74a842706208c985dadbcc29b8f87b62',
+  'factory/mutation-paths.mjs': 'd218685b090a821dc6ef866803dbb0783f8635c3c89af0480ed61466ee474bd3',
+  'factory/service.mjs': '200e801a8ab3bc83e4c801aafffdfe5ae6c03382614d712050c6097c80f9c899',
+  'native-host.mjs': 'e5486de5e1dadf0941faa2bf01d6deb629d9370cb6bfa713d3e004c3d2c43a36',
+  'extension.mjs': '4980051c9cd59cca3d6e64f2c5531ceee6778b97a854bbb9854dd34b33b66298',
+};
+
+export function checkRoles(root) {
+  for (const [file, expected] of Object.entries(roles)) {
+    const bytes = fs.readFileSync(path.join(root, file));
+    if (createHash('sha256').update(bytes).digest('hex') !== expected)
+      throw Error(`Unsupported roles release: review ${file} before upgrading`);
+  }
+  for (const name of ['workflow-critic', 'workflow-complex-builder'])
+    fs.accessSync(path.join(root, 'profiles', `${name}.md`), fs.constants.R_OK);
+  if (fs.existsSync(path.join(root, 'factory/dialogue.mjs'))) throw Error('Release already has a dialogue adapter');
+
+  // The bridge is generated per managed installation. Never rebind it to another SDK.
+  const install = process.env.PI_MANAGED_INSTALL_ROOT || path.join(os.userInfo().homedir, '.pi/agent/install');
+  const version = fs.readFileSync(path.join(install, 'current-version'), 'utf8').trim();
+  if (version !== '1.11.0') throw Error(`Verify the Pi path API before staging for ${version}`);
+  const api = fs.realpathSync(path.join(install, 'releases', version, 'node_modules',
+    '@earendil-works/pi-coding-agent/dist/core/tools/path-utils.js'));
+  const bridge = fs.readFileSync(path.join(root, 'factory/pi-path-api.mjs'), 'utf8');
+  if (bridge !== `export { readCandidates, resolveToCwd } from ${JSON.stringify(api)};\n`)
+    throw Error('Unexpected Pi path API bridge in roles release');
+}

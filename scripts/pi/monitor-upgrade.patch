@@ -1,0 +1,29 @@
+--- a/factory/monitor.mjs
++++ b/factory/monitor.mjs
+@@ -3 +3 @@
+-import path from 'node:path';
++import { mutationPaths } from './mutation-paths.mjs';
+@@ -162,11 +162,12 @@
+     if (['write','edit'].includes(event.toolName) && typeof event.input.path === 'string') {
+-      const file = path.relative(root, path.resolve(root, event.input.path));
+-      if (!file || file.startsWith('../') || file === '..') return;
+       try {
+         if (edits.has(event.toolCallId)) throw Error('duplicate write');
+-        const release = holdInline(root, session(ctx), file);
+-        if (release) edits.set(event.toolCallId, release);
++        const files = mutationPaths(event.toolName, event.input.path, ctx.cwd, root);
++        if (files.length) {
++          const release = holdInline(root, session(ctx), files);
++          if (release) edits.set(event.toolCallId, release);
++        }
+       } catch (e) {
+-        return { block:true, reason:`Waterfall cannot confirm exclusive access to ${clean(file)}: ${clean(e.message)}. Continue disjoint work.` };
++        return { block:true, reason:`Waterfall cannot confirm exclusive access to ${clean(event.input.path)}: ${clean(e.message)}. Continue disjoint work.` };
+       }
+     }
+@@ -187,2 +188,5 @@
++  // A later hook can block the call after our reservation. Pi still emits
++  // tool_execution_end, but in that case it omits tool_result.
++  pi.on('tool_execution_end', event => finish(event.toolCallId));
+   pi.on('tool_result', (event, ctx) => {
+     finish(event.toolCallId);

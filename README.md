@@ -65,13 +65,21 @@ If discovery fails, check that the path ends in `architecture-waterfall/SKILL.md
 
 | Phase | Exit condition | Return path |
 | --- | --- | --- |
-| Plan | The user outcome, actual entry point, deliverable and first useful action are clear. | Investigate the specific unknown. Ask only about material decisions or missing authority. |
+| Plan | The intended experience, deliverable, first useful action and how to verify it are clear. | Check the facts. Resolve material choices with the developer. Revisit only affected decisions. |
 | Build | An integrated candidate exists in the form requested. | Fix missing links. Replan if evidence disproves the route. |
 | Verify | Current evidence supports the promised behavior on that candidate. | Return defects to Build, mistaken requirements to Plan. Missing access leaves only the dependent claim open. |
 
 Classic Waterfall supplies phase ownership; Lean Waterfall scales coordination to the task. Classic Architecture Law informs the data-oriented design choices. Return 4 supplies the seven review questions and the risky-change proof loop: build, check invariants, run named tests and obtain non-author review. Small reversible edits stay inline. Use isolated builders only when they help; check their combined work at the actual user entry point.
 
 This is the **portable skill**, not a Pi extension. It does not install worker profiles, a scheduler, a sandbox, an automatic memory hook or a `law.py` ledger. Use the host's existing capabilities and the project's actual acceptance procedure. If a required reviewer or runtime is unavailable, that verdict remains open.
+
+### Start with the idea
+
+> I want a simple Android prayer alarm that follows official local times. Remind me before, at or after each prayer. I'm unsure how shared settings should work.
+
+[Collaborative planning](scripts/PLANNING.md) is part of Plan, not a one-time onboarding step. For example, the orchestrator can ask what should happen to a custom Fajr reminder when a shared offset changes. It should investigate platform constraints itself. You see the intended journey, tradeoffs and proposed result before the team commits to decisions you did not specify. Correct the brief or agree to it. A clear request, routine engineering choice or technical correction does not require approval.
+
+On Pi with the planning adapter, answer in the native dialogs. Escape leaves the decision open. If you requested implementation, continue from the agreed plan in place; `/aw-build` is an optional fresh-session handoff from an idle agreed Build plan. Other hosts use their own forms or conversation. No need to write a second prompt or restart an existing project.
 
 ## Model defaults
 
@@ -99,7 +107,7 @@ Keep `AGENTS.md` optional and focused on project-specific guidance. Prefer a cle
 
 The [factory tools](scripts/FACTORY.md) turn one plan into product requirements (PRD), technical requirements (TRD), decision records (ADRs), dependencies and artifact-bound check results. Parallel builders can use a project-local reader/writer coordinator for files **and** related business rules. A completed worker never closes the product.
 
-The optional Pi adapter adds the live Waterfall widget, `/aw-status`, `/aw-records` and automatic check capture to a compatible **standing-delegation-v1** runtime. The portable installer copies the source; it never activates a Pi extension. Other hosts can use the Rust CLI directly. They do not acquire Pi's runtime hooks by discovering the skill.
+The optional [Pi adapter](scripts/FACTORY.md#pi-staging-and-verification) adds planning dialogs, the Waterfall widget, `/aw-status`, `/aw-records` and automatic check capture to a compatible local runtime. The portable installer copies the source; it never activates a Pi extension. Other hosts can use the Rust CLI directly. They do not acquire Pi's runtime hooks by discovering the skill.
 
 ## Builder approvals
 

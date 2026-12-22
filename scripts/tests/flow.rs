@@ -44,6 +44,154 @@ fn plan() -> Value {
         "design":"Stream the rows", "criteria":["CSV opens", "Failure preserves the old file"]})
 }
 
+#[test]
+fn supplied_brief_is_a_project_hint_not_agreement_on_future_choices() {
+    let home = tempdir().unwrap();
+    let root = home.path().join("existing");
+    let other = home.path().join("other");
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(&other).unwrap();
+    let list = |path| flow(path, "index", json!({"op":"list"}));
+    assert_eq!(list(&root)["priorBrief"], false);
+    let file = fs::read_dir(home.path().join("state/architecture-waterfall"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let db = rusqlite::Connection::open(file).unwrap();
+    db.execute_batch(
+        "CREATE TABLE project_inception(singleton INTEGER PRIMARY KEY, state TEXT NOT NULL);
+                      INSERT INTO project_inception VALUES(1, 'supplied');",
+    )
+    .unwrap();
+    assert_eq!(list(&root)["priorBrief"], true);
+    assert_eq!(list(&other)["priorBrief"], false);
+    assert_eq!(flow(&root, "clear", plan())["phase"], "Build");
+    let open = flow(&root, "choice", discuss());
+    assert_eq!(open["phase"], "Plan");
+    assert_eq!(open["planning"]["frontier"], json!(["format", "audience"]));
+    let index = list(&root);
+    assert_eq!(index["plans"][0]["goal"], "Report delivery");
+    assert!(!index.to_string().contains("Spreadsheet or text"));
+    assert_eq!(
+        flow(&other, "choice", json!({"op":"status"}))["phase"],
+        "Idle"
+    );
+    assert!(fs::read_dir(root).unwrap().next().is_none());
+}
+
+fn discuss() -> Value {
+    json!({"op":"discuss","topic":"Report delivery","expectedRevision":0,"questions":[
+        {"id":"format","question":"Spreadsheet or text?","why":"Affects portability","recommendation":"CSV"},
+        {"id":"separator","question":"Which delimiter?","why":"Affects import","after":["format"]},
+        {"id":"audience","question":"Who is it for?","why":"Changes the included columns"}
+    ]})
+}
+
+fn draft() -> Value {
+    let mut d = plan();
+    d["brief"] = json!({"journey":"Finance opens the report in a spreadsheet.",
+        "terms":[{"term":"Report","meaning":"Current quarter only"}],
+        "assumptions":["Local time"],"constraints":["No network"],"nonGoals":["Public link"],
+        "avoid":["Overwriting prior exports on failure"],"alternatives":["PDF loses sortable columns"],
+        "readiness":"Non-author highlighted the date boundary; quarter is now defined"});
+    d["steps"] = json!([{"id":"export","kind":"feature","title":"Export all rows"}]);
+    d
+}
+
+fn revised(mut request: Value, status: &Value) -> Value {
+    request["expectedRevision"] = status["revision"].clone();
+    request
+}
+
+#[test]
+fn answer_correction_reopens_only_dependents_and_stale_agreement_cannot_commit() {
+    let home = tempdir().unwrap();
+    let root = home.path().join("repo");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("report.rs"), "source").unwrap();
+    let run = |req| flow(&root, "design", req);
+    let deny = |req| reject(&root, "design", req);
+    let answer = |id: &str, value: &str| json!({"op":"answer","id":id,"answer":value});
+    let mut status = run(discuss());
+    deny(revised(answer("separator", "comma"), &status));
+    deny(revised(plan(), &status));
+    deny(revised(draft(), &status));
+    deny(json!({"op":"resume"}));
+    deny(json!({"op":"candidate"}));
+    for (key, value) in [
+        ("format", "CSV"),
+        ("audience", "Finance"),
+        ("separator", "comma"),
+    ] {
+        status = run(revised(answer(key, value), &status));
+    }
+    let displayed = run(revised(draft(), &status));
+    assert_eq!(displayed["phase"], "Plan");
+    assert_eq!(displayed["planning"]["state"], "proposed");
+    assert_eq!(
+        displayed["planning"]["draft"]["brief"]["assumptions"],
+        json!(["Local time"])
+    );
+    let approve = json!({"op":"approve"});
+    deny(approve.clone());
+    let change = run(revised(answer("format", "Delimited text"), &displayed));
+    assert_eq!(change["planning"]["frontier"], json!(["separator"]));
+    assert_eq!(
+        change["planning"]["dialogue"]["questions"][2]["answer"],
+        "Finance"
+    );
+    deny(revised(approve.clone(), &displayed));
+    deny(revised(approve.clone(), &change));
+    let settled = run(revised(answer("separator", "semicolon"), &change));
+    let proposed = run(revised(draft(), &settled));
+    let feedback = run(revised(
+        json!({"op":"revise","reason":"Show the delimiter"}),
+        &proposed,
+    ));
+    deny(revised(approve.clone(), &proposed));
+    deny(revised(approve.clone(), &feedback));
+    deny(revised(draft(), &feedback));
+    let mut corrected = draft();
+    corrected["criteria"][0] = json!("Semicolon-separated CSV opens");
+    let draft = run(revised(corrected.clone(), &feedback));
+    let agreed = run(revised(approve.clone(), &draft));
+    assert_eq!(agreed["phase"], "Build");
+    assert_eq!(agreed["planning"]["state"], "agreed");
+    assert!(agreed["candidate"].is_null());
+    assert_eq!(agreed["criteria"], corrected["criteria"]);
+    deny(revised(approve, &draft));
+    deny(revised(plan(), &agreed));
+    let records = run(json!({"op":"records"}));
+    let markdown = records["markdown"].as_str().unwrap();
+    for item in [
+        "Finance",
+        "Current quarter only",
+        "Semicolon-separated",
+        "No network",
+        "PDF loses",
+        "Non-author highlighted",
+    ] {
+        assert!(markdown.contains(item), "{markdown}");
+    }
+    let old = run(json!({"op":"candidate"}));
+    run(check(&old["candidate"], 0, true));
+    let unchanged = run(revised(corrected.clone(), &agreed));
+    assert_eq!(unchanged["passed"], json!([0]));
+    let mut technical = corrected;
+    technical.as_object_mut().unwrap().remove("brief");
+    technical["design"] = json!("Write a temp file before replacement");
+    let replanned = run(revised(technical, &agreed));
+    assert_eq!(replanned["phase"], "Build");
+    assert_eq!(replanned["brief"], agreed["brief"]);
+    assert_eq!(replanned["passed"], json!([]));
+    deny(check(&old["candidate"], 0, true));
+    let reopened = run(revised(answer("audience", "Audit"), &replanned));
+    assert_eq!(reopened["phase"], "Plan");
+    deny(revised(plan(), &reopened));
+}
+
 fn check(token: &Value, criterion: usize, passed: bool) -> Value {
     json!({"op":"check", "candidate":token, "criterion":criterion, "passed":passed, "evidence":"export test log"})
 }

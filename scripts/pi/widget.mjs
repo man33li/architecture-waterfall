@@ -8,8 +8,14 @@ const short = (s, limit = 70) => {
 export function summary(view) {
   if (!view?.revision) return { phase: 'Idle' };
   const { run, phase, goal, artifact, steps, passed, criteria, next, reason, blocked } = view;
-  return { run, phase, goal: short(goal, 400), artifact, steps: steps.map(({ id, kind, state }) => ({ id, kind, state })),
-    passed, total: criteria.length, next: short(next, 300), reason, blocked };
+  const planning = view.planning;
+  const shared = {run, revision:view.revision, phase, goal:short(goal,400), next:short(next,300), reason, blocked,
+    planning:planning?.state};
+  if (planning && planning.state !== 'agreed') {
+    return {...shared, steps:[], ready:planning.frontier,
+      open:planning.dialogue.questions.filter(q => !q.answer).length};
+  }
+  return {...shared, artifact, steps:steps.map(({id, kind, state}) => ({id, kind, state})), passed, total:criteria.length};
 }
 
 export function lines(view, workers, detail = false) {
@@ -18,6 +24,20 @@ export function lines(view, workers, detail = false) {
   const team = `${lanes}${drift ? ` (${drift} drifted)` : ''}`;
   if (!view?.revision) return [`Waterfall · Idle${team}  |  /aw-status`];
   const { phase, goal, steps, criteria, passed, next, blocked, reason } = view;
+  if (view.planning && view.planning.state !== 'agreed') {
+    const {planning, ready, open} = summary(view);
+    const out = [`Waterfall · Plan · ${planning}  |  ${open} open, ${ready.length} ready${team}`,
+      `Goal: ${short(goal, detail ? 512 : 76)}`, `Next: ${short(next, detail ? 360 : 76)}`];
+    if (detail) {
+      out.push(`Run: ${clean(view.run)}  |  revision ${view.revision}`);
+      for (const q of view.planning.dialogue.questions) {
+        const state = q.answer ? 'settled' : ready.includes(q.id) ? 'ready' : 'waiting';
+        out.push(`[${state}] ${q.id}: ${clean(q.question)}`);
+      }
+      if (view.planning.feedback) out.push(`Correction: ${clean(view.planning.feedback)}`);
+    }
+    return out;
+  }
   const tasks = steps.filter(s => s.kind === 'task');
   const progress = tasks.length ? `  |  tasks ${tasks.filter(s => s.state === 'done').length}/${tasks.length}` : '';
   const title = phase === 'Proven' ? 'Proven (checks only)' : phase;

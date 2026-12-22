@@ -1,3 +1,7 @@
+mod agreement;
+mod planning;
+
+use agreement::{Agreement, Brief};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -19,7 +23,22 @@ enum Op {
     List {},
     Status {},
     Records {},
-    Plan(Plan),
+    Discuss {
+        topic: Option<String>,
+        #[serde(default)]
+        questions: Vec<planning::Question>,
+        #[serde(default)]
+        remove: Vec<String>,
+    },
+    Answer {
+        id: String,
+        answer: String,
+    },
+    Revise {
+        reason: String,
+    },
+    Approve {},
+    Plan(Box<Plan>),
     Step {
         id: String,
         state: State,
@@ -60,6 +79,8 @@ struct Plan {
     decisions: Vec<Decision>,
     #[serde(default)]
     contracts: Vec<Contract>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    brief: Option<Box<Brief>>,
 }
 
 #[derive(PartialEq, Deserialize, Serialize)]
@@ -113,7 +134,7 @@ enum State {
     Done,
 }
 
-#[derive(Default, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Default, PartialEq, Deserialize, Serialize)]
 struct Progress {
     state: State,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -138,6 +159,8 @@ struct Receipt {
 struct Snapshot {
     revision: u64,
     plan: Plan,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    planning: Option<Agreement>,
     progress: Vec<Progress>,
     blocked: Option<String>,
     replan: bool,
@@ -207,6 +230,15 @@ fn same_file(a: &Metadata, b: &Metadata) -> bool {
     a.len() == b.len() && a.modified().ok() == b.modified().ok()
 }
 
+// Indent literal project text and commands so they cannot become Markdown syntax.
+fn field(out: &mut String, name: &str, value: &str) {
+    let mut lines = value.split(['\r', '\n']);
+    writeln!(out, "    {name}: {}", lines.next().unwrap_or_default()).unwrap();
+    for line in lines {
+        writeln!(out, "        {line}").unwrap();
+    }
+}
+
 impl Plan {
     fn files(&self) -> impl Iterator<Item = &str> {
         let mut seen = HashSet::new();
@@ -221,6 +253,9 @@ impl Plan {
     fn validate(&self, root: &Path) -> Result<()> {
         text(&self.goal, 16384)?;
         text(&self.design, 16384)?;
+        if let Some(brief) = &self.brief {
+            brief.validate()?;
+        }
         if !(1..=64).contains(&self.criteria.len()) || self.criteria.len() != self.checks.len() {
             return Err("provide 1–64 criteria and, if configured, one check per criterion".into());
         }
@@ -313,14 +348,6 @@ impl Plan {
     }
 
     fn records(&self, revision: u64) -> String {
-        // Indented literal blocks keep arbitrary project text and commands out of Markdown syntax.
-        fn field(out: &mut String, name: &str, value: &str) {
-            let mut lines = value.split(['\r', '\n']);
-            writeln!(out, "    {name}: {}", lines.next().unwrap_or_default()).unwrap();
-            for line in lines {
-                writeln!(out, "        {line}").unwrap();
-            }
-        }
         let mut out = format!("# PRD · revision {revision}\n\n");
         field(&mut out, "Goal", &self.goal);
         field(
@@ -332,6 +359,9 @@ impl Plan {
                 &self.artifact
             },
         );
+        if let Some(brief) = &self.brief {
+            brief.render(&mut out);
+        }
         for (i, criterion) in self.criteria.iter().enumerate() {
             field(&mut out, &format!("Acceptance {i}"), criterion);
         }
@@ -455,7 +485,7 @@ impl Snapshot {
     fn phase(&self) -> &'static str {
         if self.revision == 0 {
             "Idle"
-        } else if self.replan {
+        } else if self.replan || self.pending() {
             "Plan"
         } else if self.candidate.is_none() || self.progress.iter().any(|p| p.state != State::Done) {
             "Build"
@@ -467,6 +497,11 @@ impl Snapshot {
     }
 
     fn next(&self) -> String {
+        if let Some(agreement) = &self.planning {
+            if let Some(action) = agreement.next() {
+                return action;
+            }
+        }
         if self.revision == 0 || self.replan {
             return "Plan the product and its acceptance criteria".into();
         }
@@ -515,9 +550,14 @@ impl Snapshot {
 
     fn view(&self, run: &str, records: bool) -> Result<Value> {
         if records {
-            return Ok(
-                json!({"markdown": if self.revision == 0 { String::new() } else { self.plan.records(self.revision) }}),
-            );
+            let mut markdown = String::new();
+            if let Some(agreement) = &self.planning {
+                markdown = agreement.records(self.revision);
+            }
+            if !self.plan.goal.is_empty() && !self.pending() {
+                markdown.push_str(&self.plan.records(self.revision));
+            }
+            return Ok(json!({"markdown":markdown}));
         }
         let mut status = serde_json::to_value(&self.plan)?;
         for (step, p) in status["steps"]
@@ -530,6 +570,12 @@ impl Snapshot {
             if let Some(reason) = &p.reason {
                 step["reason"] = json!(reason);
             }
+        }
+        if let Some(agreement) = &self.planning {
+            if self.pending() {
+                status["goal"] = json!(agreement.topic());
+            }
+            status["planning"] = agreement.view()?;
         }
         status["run"] = json!(run);
         status["revision"] = json!(self.revision);
@@ -585,11 +631,15 @@ impl Snapshot {
             return Err("limit the plan to 64 decisions".into());
         }
         let decisions = std::mem::take(&mut self.plan.decisions);
-        if !self.replan && !amended && plan == self.plan {
+        let prior_brief = self.plan.brief.take();
+        let changed_terms = self.pending();
+        if !self.replan && !changed_terms && !amended && plan == self.plan {
             self.plan.decisions = decisions;
+            self.plan.brief = prior_brief;
             return Ok(());
         }
         plan.decisions = decisions;
+        plan.brief = plan.brief.or(prior_brief);
         let mut previous: HashMap<_, _> = self
             .plan
             .steps
@@ -608,7 +658,8 @@ impl Snapshot {
             // A completed group must rejoin its children; it may now be a leaf.
             let state = match previous.remove(&step.id) {
                 Some((old, p))
-                    if old == step
+                    if !changed_terms
+                        && old == step
                         && self.plan.goal == plan.goal
                         && !(p.state == State::Done && parents.contains(&step.id)) =>
                 {
@@ -629,7 +680,44 @@ impl Snapshot {
 
     fn apply(&mut self, op: Op, root: &Path, db: &Connection) -> Result<()> {
         match op {
-            Op::Plan(plan) => self.install(plan, root)?,
+            Op::Discuss {
+                topic,
+                questions,
+                remove,
+            } => {
+                let discussion = self.planning.get_or_insert_with(Agreement::default);
+                if discussion.dialogue.revise(topic, questions, remove)? {
+                    self.reopen();
+                }
+            }
+            Op::Answer { id, answer } => {
+                let discussion = self.planning.as_mut().ok_or("no active discussion")?;
+                if discussion.dialogue.answer(&id, &answer)? {
+                    self.reopen();
+                }
+            }
+            Op::Revise { reason } => {
+                text(&reason, TEXT)?;
+                let agreement = self.planning.as_mut().ok_or("no draft to revise")?;
+                agreement.request_changes(reason)?;
+                self.revision += 1;
+            }
+            Op::Approve {} => {
+                let draft = self
+                    .planning
+                    .as_mut()
+                    .ok_or("no draft to agree to")?
+                    .take_draft()?;
+                self.install(*draft, root)?;
+                self.planning.as_mut().unwrap().agree();
+            }
+            Op::Plan(plan) => self.submit(plan, root)?,
+            _ if self.pending() => {
+                return Err(
+                    "product choices still open; resolve this scope before tracking delivery"
+                        .into(),
+                );
+            }
             _ if self.revision == 0 => return Err("plan this run first".into()),
             Op::Blocked { reason } => {
                 text(&reason, TEXT)?;
@@ -731,15 +819,25 @@ fn load(db: &Connection, run: &str) -> Result<Snapshot> {
 
 fn list(db: &Connection) -> Result<Value> {
     // Discovery is metadata-only. Opening an individual run revalidates its proof.
-    let mut stmt = db.prepare("SELECT run, phase, json_extract(data,'$.plan.goal'), json_extract(data,'$.revision'), json_extract(data,'$.blocked')
+    let mut stmt = db.prepare("SELECT run, phase,
+        CASE WHEN json_extract(data,'$.planning.state') IN ('exploring','proposed')
+             THEN coalesce(json_extract(data,'$.planning.draft.goal'),json_extract(data,'$.planning.dialogue.topic'))
+             ELSE json_extract(data,'$.plan.goal') END,
+        json_extract(data,'$.revision'), json_extract(data,'$.blocked'), json_extract(data,'$.planning.state')
         FROM flow_runs WHERE (phase = 'Proven') = ? AND version = ? ORDER BY seq DESC LIMIT 8")?;
     let mut recent = |proven: bool| {
         stmt.query_map(params![proven, VERSION], |r| Ok(json!({
             "run": r.get::<_, String>(0)?, "phase": r.get::<_, String>(1)?, "goal": r.get::<_, String>(2)?,
-            "revision": r.get::<_, i64>(3)?, "blocked": r.get::<_, Option<String>>(4)?
+            "revision": r.get::<_, i64>(3)?, "blocked": r.get::<_, Option<String>>(4)?,
+            "planning": r.get::<_, Option<String>>(5)?
         })))?.collect::<rusqlite::Result<Vec<_>>>()
     };
-    Ok(json!({"plans": recent(false)?, "lastProven": recent(true)?}))
+    // Earlier builds stored only a hint that the developer had supplied a brief.
+    let prior = db.table_exists(None, "project_inception")?
+        && db.query_row("SELECT EXISTS(SELECT 1 FROM project_inception)", [], |r| {
+            r.get::<_, bool>(0)
+        })?;
+    Ok(json!({"plans":recent(false)?, "lastProven":recent(true)?, "priorBrief":prior}))
 }
 
 fn save(db: &Connection, run: &str, snapshot: &Snapshot) -> Result<()> {
@@ -766,9 +864,17 @@ fn mutate(
     if expected.is_some_and(|revision| snapshot.revision != revision) {
         return Err("plan revision changed; refresh the run before updating it".into());
     }
-    let installing = matches!(op, Op::Plan(_));
+    let installing = matches!(op, Op::Plan(_) | Op::Approve {});
+    if expected.is_none()
+        && (matches!(
+            op,
+            Op::Discuss { .. } | Op::Answer { .. } | Op::Approve {} | Op::Revise { .. }
+        ) || matches!(&op, Op::Plan(p) if p.brief.is_some() || snapshot.planning.is_some()))
+    {
+        return Err("supply the current expectedRevision for planning changes".into());
+    }
     snapshot.apply(op, root, tx)?;
-    if !installing {
+    if !installing || snapshot.pending() {
         return save(tx, run, snapshot);
     }
     // Roll back a partially installed mapping, not an earlier stale invalidation.

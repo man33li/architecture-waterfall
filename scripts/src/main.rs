@@ -13,7 +13,7 @@ const USAGE: &str = "aw [--root PROJECT] COMMAND
   context --with-recent \"term ...\"          include recent notes after matches
   flow | swarm                             one JSON request on stdin, JSON response
   status RUN | records RUN                 objective status or generated PRD/TRD/ADRs
-  plans                                    list recent open objectives
+  plans                                    find open discussions and delivery plans
   remember KEY FACT WHY REVISIT FILE...     replace a decision; 1-8 project-relative files
   forget KEY                               remove one decision
   lint [--run]                             preview or run project lint checks";

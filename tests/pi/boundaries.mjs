@@ -14,7 +14,9 @@ const project = path.join(tmp,'project'), runtime = path.join(tmp,'runtime');
 const app = path.join(runtime,'bin/aw');
 try {
   fs.mkdirSync(project);
-  execFileSync(process.execPath,[stage,`${home}/.local/share/pi-architecture-waterfall/releases/standing-delegation-v1`,process.env.AW_BINARY,runtime]);
+  const source = process.env.AW_ROLES_BASE ? ['--planning',process.env.AW_ROLES_BASE] :
+    [`${home}/.local/share/pi-architecture-waterfall/releases/standing-delegation-v1`];
+  execFileSync(process.execPath,[stage,...source,process.env.AW_BINARY,runtime]);
   Object.assign(process.env,{HOME:tmp,PI_CODING_AGENT_DIR:tmp+'/agent',PI_WORKFLOW_LANES:tmp+'/lanes',XDG_STATE_HOME:tmp+'/state',JITI_FS_CACHE:'false',PI_OFFLINE:'1'});
   const {loadExtensions} = await sdk('extensions/loader');
   const {SessionManager} = await sdk('session-manager');
@@ -75,6 +77,30 @@ try {
   assert.match(saved.next,/Value is NO/);
   console.log('Queued input, abort and wake respected; after a replan a real green old command cannot certify the new criterion');
 
+  const before = pre('bash',{command:'grep -qx NO a'});
+  await runner.emitToolCall(before);
+  const open = await call('aw_discuss',{topic:'Change export format',
+    questions:[{id:'format',question:'CSV or JSON?',why:'Affects clients'}]});
+  assert.equal(open.phase,'Plan');
+  assert.deepEqual(open.ready,['format']);
+  await finish(before);
+  const candidate = await runner.getToolDefinition('aw_progress').execute('not-ready',{op:'candidate'},undefined,undefined,runner.createToolContext('not-ready'));
+  assert.ok(candidate.isError);
+  await runner.emit({type:'session_tree'});
+  await begin('custom');
+  const pending = await call('aw_progress',{op:'status'});
+  assert.equal(pending.planning,'exploring');
+  assert.ok(!(await settle()).continue);
+  const answer=cli('flow',{op:'answer',run:open.run,expectedRevision:open.revision,id:'format',answer:'JSON'});
+  assert.equal(answer.status,0,answer.stderr);
+  await begin();
+  const draft = await call('aw_plan',{...plan,brief:{journey:'Read a JSON report'}});
+  assert.equal(draft.planning,'proposed');
+  assert.equal((await call('aw_progress',{op:'review'})).phase,'Plan');
+  const forged=await runner.getToolDefinition('aw_progress').execute('approve',{op:'approve'},undefined,undefined,runner.createToolContext('approve'));
+  assert.ok(forged.isError);
+  assert.equal((await call('aw_progress',{op:'status'})).planning,'proposed');
+  console.log('A non-interactive proposal survives resume; no worker wake, resume or model verdict can agree to it');
   fs.renameSync(app,app+'.disabled');
   await begin();
   const inline=pre('write',{path:'inline',content:'still authorized'});

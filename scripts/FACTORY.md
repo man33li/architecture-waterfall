@@ -4,7 +4,7 @@
 
 Ask for the outcome in one request. The orchestrator uses the plan it already needs on a substantial job. There is no requirement to name tasks, write three documents, run `aw`, maintain locks, approve milestones or turn on a dashboard. Small work stays inline. No extra inference service reads your conversations.
 
-With the optional **Pi adapter**, the orchestrator supplies `aw_plan` once instead of writing a separate prose plan. The following are derived from the same state:
+With the optional **Pi adapter**, the orchestrator uses `aw_plan` instead of writing a separate prose plan. For ambiguous product decisions you can answer questions and correct the proposed result in Pi. The following are derived from the same state:
 
 - **PRD**: goal, delivered artifact and observable criteria.
 - **TRD**: design, relevant inputs, commands, hierarchy, dependencies and shared contracts.
@@ -13,6 +13,15 @@ With the optional **Pi adapter**, the orchestrator supplies `aw_plan` once inste
 These are views, not new files in the checkout. Use the current project requirements instead of writing a competing specification. The agent, not the tracker, interprets intent. Nothing infers a business requirement from a command name. Changes to the requirements must come from the owner.
 
 The **Waterfall** widget shows phase, task progress, product checks, active session lanes, drift, next action and blockers. `/aw-status` shows details, `/aw-records` shows the records, `/aw-widget off` hides it for the session and `/aw-widget on` restores it. The view refreshes at work events, not on a timer. Stored plans resume by session; an open goal from another session can be selected with `aw_progress` (`open`, `run`). A prior goal is never silently adopted just because the directory matches.
+
+## Collaborative planning
+
+Use the [planning guide](PLANNING.md) for a gist, material ambiguity, changed product direction or a requested design discussion. It is not injected wholesale. A legacy supplied/completed marker is just a hint to look for an existing brief. It cannot answer a new question. Neither an existing project nor a new session forces an interview.
+
+- `aw_discuss` starts or updates one topic. Each question has `id`, `question`, `why`, optional `recommendation` and `after` (prerequisite IDs). Only the current round is presented. Decide later, type your own answer or use a recommendation. Escape defers the round. Main checks facts and adapts before asking the next round. `revisit` selects one answered ID; changing it clears dependent answers only. `remove` retires obsolete questions. Do not store sensitive data. The helper allows 32 questions, 1 KiB per question field, 32 KiB total text.
+- `aw_plan` with `brief` proposes a plan, not a second document. Use `journey`, and where meaningful `nonGoals`, `avoid`, `constraints`, `assumptions`, `alternatives` (lists), `terms` (term/meaning pairs) and `readiness` (what a builder or self-check found and how it was resolved). Put failure cases in `criteria`, capabilities in feature steps, and shared decisions in contracts and ADRs. The developer can request changes, agree to the displayed revision or defer. Agreement installs the same plan and its contracts together. No UI, an aborted dialog or a stale revision cannot grant agreement. The model has no approval operation in the Pi planning tools.
+- `aw_progress` with `op:brief` retrieves the current brief on demand; an optional `run` reads another objective without switching. `op:open` selects a run, `op:review` presents a deferred draft. With an agreed plan, a technical amendment can omit `brief` while retaining goal, artifact and criteria. Changed product terms require a new proposal. A plain plan on a clear, unnegotiated run remains direct.
+- Continue in the current session when implementation was requested. `/aw-build` is an optional **developer command** to start a fresh session from an idle agreed Build run without active builder lanes. The host transfers a run reference and a short delivery summary, not the interview. A discussion stays local to its run. The helper protects plan and proof transitions; Main must recognize ambiguity and avoid premature dependent edits. There is no checkout-wide edit lock for unanswered questions.
 
 ## What is automatic
 
@@ -39,6 +48,8 @@ Send the same shape without `op` and `run` to Pi's `aw_plan`. For a separate goa
 
 CLI event protocol (always include `run`): `step` with `id,state` (`ready`, `blocked`, `done`), `blocked`, `resume`, `fix` or `replan` (give `reason` for a failure or block); `candidate` before verification; `check` with the **returned** `candidate` token, zero-based `criterion`, `passed` boolean and `evidence`. A failed check returns to Build; a disproved design needs a revised plan. `status`, `list` and `records` read the projections. The raw CLI is a trusted-host integration interface; it accepts caller attestations, does not run commands, and must not be exposed as a grading tool to builders. New evidence requires real checks. Files outside the declared inputs, toolchains, services and runtime state need separate verification.
 
+For collaborative planning, a trusted host sends `op:discuss` with `topic` and `questions`, then `op:answer` with `id` and the developer's `answer`. Read `planning.frontier` for the next answerable IDs. Send `op:plan` with `brief` when settled. Present `planning.draft` to the developer, then send `op:revise` with their `reason` or `op:approve` for the exact version shown. These mutations require `expectedRevision` from the last response (0 for a new run). Refresh after a conflict; never replay approval against a newer revision. A correction or changed answer invalidates old proof. The CLI trusts the caller to attest to human input; do not treat its state as a permission boundary against same-user shell access.
+
 ## Sharing without competing writes
 
 Maintain a single source checkout for coordination, with private worker copies. Use a shared contract ID across all affected assignments. The orchestrator supplies the invariant and paths once in the plan. Pi derives the claims from actual granted files before publishing each builder. Several readers may share an immutable file or consume a contract, but any writer needs exclusivity. Changing a contract excludes simultaneous readers and writers even in different files. Parallel work on unrelated resources proceeds. A returned patch with source drift is not safe to apply automatically.
@@ -53,7 +64,9 @@ This is cooperative concurrency control, **not OS-wide locking**. Unmanaged shel
 
 ## Pi staging and verification
 
-For an existing compatible design release use `node scripts/pi/stage.mjs --upgrade "$ACTIVE_RELEASE" "$DEST"` instead of rebuilding from the older base. Choose an unused sibling directory. This preserves the active helper, contract stamps and host fixes. For the two worker trials set `AW_DESIGN_BASE="$ACTIVE_RELEASE"` in the environment to exercise that path. Staging never changes global settings or worker profiles. Before activation, back up any existing same-named files and copy the two Markdown profiles from `$DEST/profiles/` to the Pi user agent directory (normally `~/.pi/agent/agents/`). Roll back the profiles with the loader. Keep the existing role grants unchanged.
+For a compatible **nine-role release on Pi 1.11.0**, rebuild the helper and use `node scripts/pi/stage.mjs --planning "$ACTIVE_RELEASE" "$AW_BINARY" "$DEST"` instead of the standing-base command below. Choose an unused sibling directory. Set `AW_ROLES_BASE="$ACTIVE_RELEASE"` in the test environment to exercise this upgrade. It retains deployed path resolution, writer cleanup, contract stamps, the preview policy and role routing. A different base or incompatible helper requires reconciliation on a private copy, not a forced patch. No profile changes are needed for this upgrade.
+
+The older `--upgrade DESIGN_RELEASE DEST` only adds specialist roles to a matching design release; it retains the old helper and does **not** enable collaborative planning. `AW_DESIGN_BASE` selects that path for worker trials. For initial role setup only, back up existing same-named profiles before copying the two Markdown profiles from `$DEST/profiles/` into Pi's user agent directory. Roll back profiles with the loader. Do not widen any role grants.
 
 Staging takes the **Codebase and API design** section from the portable `SKILL.md` and sends it alongside Return 4's seven questions to main and fresh native workers. Workers do not receive main's dispatch procedure. On `pi-subagents` 0.91.0 the host sets top-level `context: "fresh"` for builders, testers and reviewers, even if the package default prefers a fork. Omission and explicit `fresh` are equivalent. A fork, nested launch or execution override is rejected before consuming a grant. This isolates chat history, not the agent profile's own project settings.
 
@@ -65,6 +78,7 @@ export AW_BINARY="$PWD/scripts/target/release/aw"
 BASE="$HOME/.local/share/pi-architecture-waterfall/releases/standing-delegation-v1"
 node scripts/pi/stage.mjs "$BASE" "$AW_BINARY" "$(mktemp -d)/candidate"
 python3 tests/pi/journey_trial.py
+python3 tests/pi/planning_trial.py
 python3 tests/pi/worker_trial.py
 python3 tests/pi/reviewer_trial.py
 python3 tests/pi/reviewer_trial.py --with-blackhole  # optional, requires pi-blackhole

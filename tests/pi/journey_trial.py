@@ -124,7 +124,7 @@ class TrialServer(HTTPServer):
         raise
 
 
-def interact(master, server):
+def interact(master, server, scenario):
     def expect(*labels):
         # Only accept fresh terminal output, never matches from a previous command.
         deadline = time.monotonic() + 20
@@ -147,6 +147,10 @@ def interact(master, server):
         os.write(master, b'\r')
 
     expect('Waterfall')
+    scenario(enter, expect, lambda keys: os.write(master, keys))
+
+
+def delivery(enter, expect, _press):
     enter(PROMPT)
     expect(FINISH)
     enter('/aw-status')
@@ -155,7 +159,7 @@ def interact(master, server):
     expect('PRD', PLAN['goal'], 'TRD', PLAN['design'], 'ADR', PLAN['decisions'][0]['decision'])
 
 
-def run(root, server):
+def run(root, server, script=journey, scenario=delivery):
     home, runtime, project = root / 'home', root / 'runtime', root / 'project'
     agent = home / '.pi/agent'
     (agent / 'extensions').mkdir(parents=True)
@@ -164,17 +168,19 @@ def run(root, server):
                TMPDIR=str(root), XDG_STATE_HOME=str(root / 'state'), PI_CODING_AGENT_DIR=str(agent),
                PI_WORKFLOW_LANES=str(root / 'lanes'), PI_OFFLINE='1', JITI_FS_CACHE='false')
     binary = Path(os.environ['AW_BINARY']).resolve(strict=True)
-    subprocess.run(['node', STAGE, BASE, binary, runtime], env=env, cwd=root, check=True, timeout=15)
+    source = ['--planning', os.environ['AW_ROLES_BASE']] if 'AW_ROLES_BASE' in os.environ else [BASE]
+    subprocess.run(['node', STAGE, *source, binary, runtime], env=env, cwd=root, check=True, timeout=15)
     entry = json.dumps(str(runtime / 'extension.mjs'))
     (agent / 'extensions/workflow.js').write_text(f'export {{ default }} from {entry};\n')
     (agent / 'settings.json').write_text(json.dumps({
         'quietStartup': True, 'retry': {'enabled': False}, 'compaction': {'enabled': False},
+        'defaultProvider': 'fixture', 'defaultModel': 'fixture', 'defaultThinkingLevel': 'off',
     }))
     (agent / 'models.json').write_text(json.dumps({'providers': {'fixture': {
         'api': 'openai-completions', 'apiKey': 'local-only', 'models': [{'id': 'fixture'}],
         'baseUrl': f'http://127.0.0.1:{server.server_port}/v1',
     }}}))
-    server.script = journey(project)
+    server.script = script(project)
     next(server.script)
     args = [PI, '--agent-dir', agent, '--offline', '--no-mcp', '--no-context-files', '--no-skills',
             '--approve', '--provider', 'fixture', '--model', 'fixture', '--thinking', 'off']
@@ -184,7 +190,7 @@ def run(root, server):
         with subprocess.Popen(args, cwd=project, env=env, stdin=slave, stdout=slave, stderr=slave,
                               start_new_session=True) as pi:
             try:
-                interact(master, server)
+                interact(master, server, scenario)
             finally:
                 pi.terminate()
                 try:
@@ -196,8 +202,9 @@ def run(root, server):
         os.close(master)
     output = subprocess.check_output(['./greet', 'Lin'], cwd=project, env=env, timeout=3)
     assert output == b'Hello Lin\n', output
-    print('Pi PTY: one prompt; syntax passed, stop continued into packaging; exact check Proven, '
-          'artifact drift Build, recheck Proven; Waterfall widget, /aw-status and PRD/TRD/ADR visible.')
+    if scenario is delivery:
+        print('Pi PTY: one prompt; syntax passed, stop continued into packaging; exact check Proven, '
+              'artifact drift Build, recheck Proven; Waterfall widget, /aw-status and PRD/TRD/ADR visible.')
 
 
 if __name__ == '__main__':
