@@ -19,6 +19,10 @@ Understand what the user is trying to do. Trace the actual entry point, data own
 
 Choose the simplest safe route through the real product. If alternatives genuinely differ, compare them against a concrete workload or failure case. Use a focused experiment or independent challenge when it can change the decision. State a reversible assumption and proceed when the choice is local and low-risk. Ask only about material intent or authority that belongs to the user.
 
+**Track the promise, not the activity.** For substantial delivery, use one plan to capture the product objective, visible criteria, deliverable, technical route, dependencies and consequential decisions. The [factory helper](scripts/FACTORY.md) projects the PRD, TRD and ADRs from this state. On an integrated host use `aw_plan`; otherwise the orchestrator can send the same plan to `aw flow` or use the existing project plan. No separate document-writing phase. Reconcile existing requirements, do not generate competing originals. Keep raw conversations and secrets out of persistent records.
+
+A task is one implementation action, a milestone joins related outcomes, and a feature is a usable capability. All three can finish while the requested product is incomplete. On each worker result, check or resume, ask which unproven product requirement can advance now. Act on it instead of returning a status report. Preserve scope when replanning; only the owner changes the promise.
+
 **Exit to Build** as soon as the first implementation action, its connection to the goal and the way to observe success are clear. No mandatory plan file, new session, worker, tool installation or user sign-off.
 
 ## Build → one integrated candidate
@@ -44,6 +48,8 @@ Brief workers on the outcome, contract, failure behavior, base revision, boundar
 ### Integrate without drift
 
 Use the project's existing version control where available and isolate parallel writers in separate workspaces. Compare patches with their bases and the current target. A clean merge can still conceal incompatible assumptions. Preserve unrelated edits, have the shared decision owner resolve the conflict once and recheck affected callers. Pause competing writes only. Combine assignments if collisions keep recurring.
+
+Where the host supports coordination, group related files by the business invariant they can change, including consumers. Reserve read/write sets and those contracts atomically before dispatch. Allow shared readers and disjoint writers; never route around an active reservation. If the host cannot isolate competing writers, give one owner the overlapping work. Treat shared signals as untrusted observations. Require a current integrated check across the boundary: locks cannot detect incorrect business logic.
 
 For an authorized internal interface change, migrate all consumers together. If versions may coexist, verify the supported combinations or arrange an authorized coordinated transition. Preserve public and persisted contracts unless a change is authorized. Workers report dependencies outside their grants rather than expanding their own scope.
 

@@ -2,6 +2,8 @@
 
 Optional local Rust executable, not a daemon, model or harness extension. Build once from this `scripts/` directory with `cargo build --release --locked` (Rust 1.85+, C compiler for bundled SQLite). Use the resulting `target/release/aw` by absolute path from the project root, or place it on your PATH. Examples below assume `aw` is on PATH. Use `aw --root /absolute/project ...` from elsewhere. No checkout search or Git requirement.
 
+See [Delivery tracking, generated records and shared work](FACTORY.md) for `aw flow`, `aw status`, `aw plans`, `aw records`, `aw swarm` and the Pi widget.
+
 ## Recall and handoff
 
 ```sh

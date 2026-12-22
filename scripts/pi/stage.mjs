@@ -1,0 +1,36 @@
+// Build a new, never-activated Pi runtime from the operator's known local base.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const [source, binary, target] = process.argv.slice(2);
+if (!target || process.argv.length !== 5) throw Error('usage: node stage.mjs BASE_RELEASE AW_BINARY NEW_DIRECTORY');
+const base = fs.realpathSync(source), aw = fs.realpathSync(binary);
+const dest = path.join(fs.realpathSync(path.dirname(target)),path.basename(target));
+if (dest === base || dest.startsWith(base + path.sep)) throw Error('Stage outside the existing release');
+fs.accessSync(aw,fs.constants.X_OK);
+fs.mkdirSync(dest,{mode:0o700});
+try {
+  for (const file of ['extension.mjs','native-host.mjs','child-policy.mjs','design.mjs','handoff.mjs','memory.mjs',
+    'builder','tester','return4','SKILL.md','OPERATIONS.md','PROVENANCE.md']) {
+    fs.cpSync(path.join(base,file),path.join(dest,file),{recursive:true,filter:p => !['target','__pycache__'].includes(path.basename(p))});
+  }
+  fs.mkdirSync(path.join(dest,'bin'));
+  fs.copyFileSync(aw, path.join(dest,'bin/aw'));
+  fs.mkdirSync(path.join(dest,'factory'));
+  for (const name of ['monitor','coordination','service','widget','witness']) {
+    fs.copyFileSync(path.join(here, name+'.mjs'),path.join(dest,'factory',name+'.mjs'));
+  }
+  fs.cpSync(path.dirname(here),path.join(dest,'aw-source'),{ recursive:true,filter:p => path.basename(p) !== 'target' });
+  execFileSync('patch',['--batch','--forward','--fuzz=0','-p1','-i',path.join(here,'standing.patch')],{cwd:dest});
+  const skill = path.join(dest,'SKILL.md');
+  if (fs.readFileSync(skill,'utf8').includes('## Product tracking in Pi')) throw Error('Base already has the tracking policy');
+  fs.appendFileSync(skill, '\n'+fs.readFileSync(path.join(here,'policy.md'),'utf8'));
+  fs.appendFileSync(path.join(dest,'OPERATIONS.md'),'\nSee aw-source/FACTORY.md for project tracking, shared reservations and safe cutover.\n');
+  console.log(dest);
+} catch (e) {
+  fs.rmSync(dest,{recursive:true,force:true});
+  throw e;
+}

@@ -1,0 +1,274 @@
+--- a/extension.mjs
++++ b/extension.mjs
+@@ -8,6 +8,7 @@
+ import { describe, policyFor, prepareProjectLane, project, proposal, replacePolicy } from './builder/project-policy.mjs';
+ import { reviewQuestions } from './design.mjs';
+ import registerMemory, { helper } from './memory.mjs';
++import { registerFactory } from './factory/monitor.mjs';
+ 
+ const text = maxLength => ({ type: 'string', minLength: 1, maxLength });
+ const list = (items, maxItems, minItems = 0) => ({ type: 'array', items, maxItems, minItems });
+@@ -19,6 +20,7 @@
+   const prompt = readFileSync(new URL('./SKILL.md', import.meta.url), 'utf8').replace(/^---\n[\s\S]*?\n---\n/, '').trim();
+   const workerContext = registerMemory(pi);
+   const buildersAvailable = nativeHost(pi, {
++    factory: registerFactory(pi),
+     name: 'Architecture Waterfall',
+     prompt: `${prompt}\n\n${reviewQuestions()}\n\nNative field guide: ${helper}`,
+     workerContext,
+@@ -121,11 +123,14 @@
+         const launch = JSON.parse(readPrivate(g.dir, 'dispatched', 8192));
+         requireThat(g.source === project(ctx.cwd).source && launch.session === ctx.sessionManager.getSessionId(), 'lane belongs to another project or parent session');
+         requireThat(retired(g), 'builder has not retired; wait for its native completion notice');
+-        const report = handoff(id), summary = { preparedMs: launch.preparedMs, sourceDrift: report.sourceDrift,
++        const report = handoff(id);
++        const stale = report.sourceDrift.length > 0;
++        const summary = { preparedMs: launch.preparedMs, sourceDrift: report.sourceDrift,
++          ...(stale ? { conflict:'Source drift: do not apply. Reconcile the proposal with the current base.' } : {}),
+           changed: report.changes.map(change => change.path), receipts: report.receipts.map(({ key, status, matchesCurrentCopy }) => ({ key, status, matchesCurrentCopy })) };
+         const data = JSON.stringify({ ...summary, changes: report.changes }, null, 2);
+         return result(Buffer.byteLength(data) <= 40_000 ? data :
+-          `${JSON.stringify(summary, null, 2)}\nDiff exceeds the tool limit. Inspect the named changed files in the retired private copy: ${g.cwd}`, false, summary);
++          `${JSON.stringify(summary, null, 2)}\nDiff exceeds the tool limit. Inspect the named changed files in the retired private copy: ${g.cwd}`, stale, summary);
+       } catch (error) { return result(error.message, true); }
+     },
+   });
+--- a/native-host.mjs
++++ b/native-host.mjs
+@@ -6,6 +6,7 @@
+ import { authorizeLane, builderTools, checkedText, discardUnpublished, laneReservation, newPrivate, readPrivate, requireThat } from './builder/lane.mjs';
+ import { authorizeProjectDispatch, policyFor, prepareProjectLane } from './builder/project-policy.mjs';
+ import { binding, sealHandoff } from './handoff.mjs';
++import { reserve } from './factory/coordination.mjs';
+ import { AGENT as testerAgent, BINDING as testerBinding, TOOL as testerTool, dispatch as dispatchTester } from './tester/grant.mjs';
+ 
+ const dir = path.dirname(fileURLToPath(import.meta.url));
+@@ -15,7 +16,7 @@
+ const fail = reason => ({ block: true, reason });
+ 
+ // Shared native worker boundary. Neither profile can widen the host's child grants.
+-export default function nativeHost(pi, { name, prompt, proofRunner, projectPolicy, workerContext }) {
++export default function nativeHost(pi, { name, prompt, proofRunner, projectPolicy, workerContext, factory }) {
+   let registrations = [], epoch = 0, bridgeProblem = 'not initialized';
+   const preference = 'lean-workflow.builders.v1';
+   let builders = true;
+@@ -29,6 +30,7 @@
+         proof.instances.some(p => p.kind === 'pi-writer' && p.processTree?.state !== 'observed')) return;
+     if (readPrivate(dispatch.dir, 'dispatched', 8192) === dispatch.marker) {
+       newPrivate(dispatch.dir, 'native-retired', dispatch.marker);
++      factory.retire(laneReservation(path.join(dispatch.dir, 'copy')));
+     }
+   }
+   // Logical completion and a stop acknowledgement do not prove the writer is gone.
+@@ -95,15 +97,17 @@
+     if (n === 'subagent' && p?.action === 'list' && keysOnly(p, ['action'])) return;
+     if (n === 'subagents_enable' && keysOnly(p, [])) return;
+     if (!ctx.isProjectTrusted()) return fail('Project trust required for this operation');
+-    if (n === 'subagent_launch') return fail('Use direct native leaves with separate grants instead of a scripted launch');
++    if (n.startsWith('subagent_') && !['subagent_agents','subagent_status','subagent_stop','subagent_wait','subagent_inspector'].includes(n))
++      return fail('Use direct native leaves with separate grants instead of launching or changing workers through another tool');
+     if (n !== 'subagent') return;
+     if (['status', 'result', 'stop'].includes(p?.action) && keysOnly(p, ['action', 'id'])) return;
+     if (p?.action === 'status' && p.options?.view === 'fleet' && keysOnly(p, ['action', 'options']) && keysOnly(p.options, ['view'])) return;
+     if (bridgeProblem) return fail('Required child policy unavailable: ' + bridgeProblem);
+     if (p?.agent === 'workflow-builder') {
+       if (!builders) return fail('Builder launches are off. Continue authorized work inline.');
++      if (factory.paused()) return fail('The operator aborted the run. Do not relaunch on a worker wake.');
+       if (e.parentToolCallId || p.async !== true || typeof p.task !== 'string' || !p.task.trim() || !keysOnly(p, ['agent','task','cwd','async','options'])) return fail('Expected a direct async native builder, no execution overrides');
+-      let handoff, reserved;
++      let handoff, reserved, cancelClaim;
+       try {
+         const started = performance.now();
+         if (p.options !== undefined) {
+@@ -111,7 +115,6 @@
+           ctx.signal?.throwIfAborted();
+           p.cwd = reserved = prepareProjectLane(ctx.cwd, p.options.builderLane);
+         }
+-        const preparedMs = performance.now() - started;
+         const lane = authorizeLane(p.cwd);
+         if (lane.source !== fs.realpathSync(ctx.cwd)) return fail('Grant belongs to a different source checkout');
+         const managed = lane.policy?.startsWith('project-v1:');
+@@ -125,6 +128,9 @@
+         ctx.signal?.throwIfAborted();
+         if (!builders || bridgeProblem || !ctx.isProjectTrusted() || lane.source !== fs.realpathSync(ctx.cwd) ||
+             JSON.stringify(authorizeLane(p.cwd)) !== JSON.stringify(lane)) throw Error('Builder grant changed before dispatch');
++        const contracts = factory.contracts(ctx);
++        cancelClaim = reserve(lane, ctx.sessionManager.getSessionId(), contracts);
++        const preparedMs = performance.now() - started;
+         const publish = () => newPrivate(lane.dir, 'dispatched', JSON.stringify({
+           // The native scheduler identifies persisted sessions by their session file.
+           session: ctx.sessionManager.getSessionId(), nativeParent: ctx.sessionManager.getSessionFile(), call: e.toolCallId, preparedMs,
+@@ -136,14 +142,20 @@
+           publish();
+         }
+         p.task += `\n\nHost lane scope (not expandable): read ${lane.files.join(', ')}; write ${lane.write.join(', ')}; create ${(lane.create ?? []).join(', ') || 'none'}; permitted checks ${Object.keys(lane.tests).join(', ') || 'none (implementation-only)'}.'`;
++        for (const contract of contracts) {
++          if (contract.files.every(f => lane.files.includes(f))) p.task += `\nShared invariant (${contract.id}): ${contract.rule}`;
++        }
++        factory.refresh(ctx);
+         p.label = lane.id;
+-        p.options = { agentScope:'user', context:'fresh' };
++        p.context = 'fresh';
++        p.options = { agentScope:'user' };
+         if (handoff) p.options.extensionBindings = { [binding]: handoff.ticket };
+         return;
+       } catch (err) {
+         handoff?.close();
+         let detail = '';
+-        if (reserved) {
++        try { cancelClaim?.(); } catch { detail = ' Reservation retained for reconciliation.'; }
++        if (reserved && !detail && !fs.existsSync(path.join(path.dirname(reserved),'aw-reservation.json'))) {
+           try { discardUnpublished(reserved); }
+           catch (cleanup) { detail = ` Unpublished copy retained: ${cleanup.message}.`; }
+         }
+@@ -154,7 +166,9 @@
+       if (e.parentToolCallId || p.async !== true || typeof p.task !== 'string' || !p.task.trim() || !keysOnly(p, ['agent','task','cwd','async'])) return fail('Expected a direct async native tester with one approved application lane and no overrides');
+       try {
+         const g = dispatchTester(p.cwd, ctx.cwd);
+-        p.options = { agentScope: 'user', context: 'fresh', extensionBindings: {
++        p.task += factory.tester(ctx, g);
++        p.context = 'fresh';
++        p.options = { agentScope: 'user', extensionBindings: {
+           [testerBinding]: { role: 'application-tester', cwd: g.cwd, grantDigest: g.grantDigest },
+         } };
+         return;
+@@ -189,7 +203,8 @@
+       if (title !== undefined) p.label = label;
+       delete p.title;
+       // Only display metadata reaches the native tool. Execution options are still host-owned.
+-      p.options = { agentScope: 'user', context: 'fresh' };
++      p.context = 'fresh';
++      p.options = { agentScope: 'user' };
+       if (p.agent === 'sol') p.options.extensionBindings = { 'lean-workflow/1': { role: 'implementation-reviewer' } };
+       // Read-only briefs have no host-approved file subset. Do not infer one
+       // from task text or include private memory in a broad reviewer context.
+--- a/child-policy.mjs
++++ b/child-policy.mjs
+@@ -5,6 +5,7 @@
+ import { reviewQuestions } from './design.mjs';
+ import { reference, workerBrief } from './memory.mjs';
+ import { binding, takeHandoff } from './handoff.mjs';
++import { sharedBrief } from './factory/coordination.mjs';
+ 
+ const reads = new Set(['read', 'grep', 'find', 'ls', 'recall']);
+ export default function childPolicy(pi) {
+@@ -21,13 +22,16 @@
+     // One preflighted handoff on the first request; never a worker recall tool.
+     const pending = context;
+     context = undefined;
+-    if (!pending || isTester || !pi.getActiveTools().includes('builder_write')) return;
+-    try {
+-      const lane = authorizeLane(ctx.cwd);
+-      const memory = await takeHandoff(pending);
+-      return reference(event.messages, workerBrief(memory, lane.cwd));
++    if (isTester || !ctx.isProjectTrusted() || !pi.getActiveTools().includes('builder_write')) return;
++    const lane = authorizeLane(ctx.cwd);
++    let brief = '';
++    if (pending) {
++      try { brief = workerBrief(await takeHandoff(pending), lane.cwd); }
++      catch { /* Discovery is optional. */ }
+     }
+-    catch { /* An unavailable note doesn't change the grant. */ }
++    try { brief += sharedBrief(ctx, lane); }
++    catch { /* Missing signals do not alter the grant. */ }
++    return reference(event.messages, brief);
+   });
+   pi.on('tool_call', (event, ctx) => {
+     try {
+--- a/builder/child.mjs
++++ b/builder/child.mjs
+@@ -1,5 +1,6 @@
+ import { authorizeLane, builderTools, newPrivate, readAssigned, readPrivate, requireThat, retired, writeAssigned } from './lane.mjs';
+ import { runCheck } from './sandbox.mjs';
++import { signalWorker } from '../factory/coordination.mjs';
+ 
+ const params = fields => ({ type: 'object', additionalProperties: false, required: fields, properties: Object.fromEntries(fields.map(f => [f, { type: 'string' }])) });
+ const response = (text, details = {}) => ({ content: [{ type: 'text', text }], details });
+@@ -47,7 +48,21 @@
+       signal?.throwIfAborted(); return operation(authorized(ctx, true), args, signal);
+     } });
+   }
+-  register('builder_read', 'Read assigned text', 'Read one explicitly assigned UTF-8 file in this lane.', ['path'], (g, a) => response(readAssigned(g, a.path)));
++  const read = params(['path']);
++  read.properties.highlight = { type:'integer', minimum:1, description:'Optional shared-input line number for peers to inspect' };
++  pi.registerTool({ name:'builder_read', label:'Read assigned text', description:'Read an assigned text file; optionally flag a relevant line for readers of this same immutable input.', parameters:read,
++    async execute(_id, args, signal, _update, ctx) {
++      signal?.throwIfAborted();
++      const g = authorized(ctx, true), text = readAssigned(g, args.path);
++      let notice = 'read this input';
++      if (args.highlight !== undefined) {
++        requireThat(Number.isSafeInteger(args.highlight) && args.highlight > 0 && args.highlight <= text.split('\n').length &&
++          !g.write.includes(args.path), 'highlight requires a line in a shared read-only input');
++        notice = `check line ${args.highlight} of this input`;
++      }
++      try { signalWorker(g, notice, args.path); } catch { /* Optional observation. */ }
++      return response(text);
++    } });
+   register('builder_write', 'Write assigned text', 'Write one explicitly granted existing or predeclared new UTF-8 file in the private copy, never the source.', ['path', 'content'], (g, a) => {
+     const digest = writeAssigned(g, a.path, a.content); return response(`Wrote ${a.path}; sha256 ${digest}`, { digest });
+   });
+--- a/tester/child.mjs
++++ b/tester/child.mjs
+@@ -3,6 +3,7 @@
+ import { spawn } from 'node:child_process';
+ import { newPrivate, readPrivate, requireThat, runtimeFile } from '../builder/lane.mjs';
+ import { BINDING, TOOL, digest, grant, snapshot } from './grant.mjs';
++import { submitObservations } from '../factory/witness.mjs';
+ 
+ const MAX_LINE = 2_400_200;
+ const keys = ['Tab', 'Return', 'Escape', 'space', 'Left', 'Right', 'Up', 'Down', 'BackSpace'];
+@@ -11,6 +12,8 @@
+   op: { type: 'string', enum: ['launch', 'observe', 'click', 'key', 'reset'] },
+   x: { type: 'integer', minimum: 0, maximum: 799 }, y: { type: 'integer', minimum: 0, maximum: 479 },
+   key: { type: 'string', enum: keys },
++  observations: { type:'array', maxItems:64, items:{type:'object',additionalProperties:false,required:['criterion','passed','evidence'],
++    properties:{criterion:{type:'integer',minimum:0,maximum:63},passed:{type:'boolean'},evidence:{type:'string',maxLength:1500}}} },
+ } };
+ 
+ function spawnDisplay(g) {
+@@ -84,6 +87,7 @@
+   const binding = JSON.parse(process.env.PI_SUBAGENT_EXTENSION_BINDINGS ?? '{}')[BINDING];
+   if (!binding || binding.role !== 'application-tester') return;
+   let runtime, toolCount = 0, launches = 0, claimed, busy = false, closed = false;
++  let trace = {};
+   async function reset() {
+     if (!runtime) return;
+     const old = runtime;
+@@ -112,7 +116,8 @@
+         claimed = id;
+       }
+       requireThat(id === claimed, 'application test grant already bound');
+-      const fields = args?.op === 'click' ? ['op', 'x', 'y'] : args?.op === 'key' ? ['op', 'key'] : ['op'];
++      const fields = args?.op === 'click' ? ['op', 'x', 'y'] : args?.op === 'key' ? ['op', 'key'] :
++        args?.op === 'reset' && args.observations ? ['op','observations'] : ['op'];
+       requireThat(args && Object.keys(args).length === fields.length && fields.every(k => Object.hasOwn(args, k)) &&
+         schema.properties.op.enum.includes(args.op) &&
+         (args.op !== 'click' || (Number.isInteger(args.x) && Number.isInteger(args.y) && args.x >= 0 && args.x <= 799 && args.y >= 0 && args.y <= 479)) &&
+@@ -124,6 +129,7 @@
+         if (args.op === 'launch') {
+           requireThat(!runtime && launches < 2, 'reset first or no launches remaining');
+           ++launches;
++          trace = {};
+           runtime = spawnDisplay(g);
+           const ready = await runtime.reply(null, signal);
+           requireThat(ready?.ready === true, 'display startup unconfirmed');
+@@ -132,6 +138,10 @@
+         }
+         if (args.op === 'reset') {
+           const stopped = await reset();
++          if (args.observations) {
++            requireThat(stopped && !closed && !signal?.aborted, 'No active test to assess');
++            submitObservations(g, id, trace, args.observations);
++          }
+           newPrivate(g.cwd, `event-${n}.json`, JSON.stringify({ ...stamp, stopped: stopped ?? null }));
+           return { content: [{ type: 'text', text: 'Isolated display and application stopped. Only this lane was reset.' }] };
+         }
+@@ -142,6 +152,8 @@
+         requireThat(bytes.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])), 'invalid PNG');
+         newPrivate(g.cwd, `screen-${n}.png`, bytes);
+         newPrivate(g.cwd, `event-${n}.json`, JSON.stringify({ ...stamp, screenshotSha256: digest(bytes) }));
++        if (args.op === 'observe') trace[trace.action ? 'after' : 'before'] = n;
++        else if (trace.before) { trace.action = n; trace.after = undefined; }
+         return { content: [{ type: 'text', text: `Isolated UI after ${args.op}; application sha256 ${g.version}` },
+           { type: 'image', data: image, mimeType: 'image/png' }] };
+       } catch (err) {

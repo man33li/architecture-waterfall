@@ -1,10 +1,10 @@
-use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
+use crate::store::{connect, database};
+use rusqlite::{OpenFlags, TransactionBehavior, params};
 use serde::Serialize;
 use std::collections::HashMap;
+use std::fs;
 use std::io::Read;
-use std::path::{Component, Path, PathBuf};
-use std::time::Duration;
-use std::{env, fs};
+use std::path::{Component, Path};
 
 const OUTPUT_LIMIT: usize = 8191; // CLI adds a newline.
 const NOTE_LIMIT: usize = 2048;
@@ -29,44 +29,10 @@ CREATE TRIGGER removed AFTER DELETE ON notes BEGIN
 END;
 PRAGMA user_version=1;";
 
-fn database(root: &Path) -> Result<PathBuf> {
-    let state = env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .filter(|dir| dir.is_absolute())
-        .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/state")))
-        .filter(|dir| dir.is_absolute())
-        .ok_or("set HOME or XDG_STATE_HOME to an absolute private directory")?;
-    let id = blake3::hash(root.as_os_str().as_encoded_bytes());
-    Ok(state
-        .join("architecture-waterfall")
-        .join(format!("{id}.db")))
-}
-
-fn connect(path: &Path, flags: OpenFlags) -> Result<Connection> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = path.parent().unwrap().symlink_metadata()?;
-        if !dir.is_dir() || dir.permissions().mode() & 0o077 != 0 {
-            return Err("field guide requires a private state directory (0700)".into());
-        }
-    }
-    let db = Connection::open_with_flags(path, flags | OpenFlags::SQLITE_OPEN_NOFOLLOW)?;
-    db.busy_timeout(Duration::from_secs(2))?;
-    Ok(db)
-}
-
 fn write_note(root: &Path, key: &str, note: Option<&Note>, digest: &str) -> Result<()> {
     let path = database(root)?;
     let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE;
     if note.is_some() {
-        let mut dir = fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            dir.mode(0o700);
-        }
-        dir.recursive(true).create(path.parent().unwrap())?;
         flags |= OpenFlags::SQLITE_OPEN_CREATE;
     } else if !path.try_exists()? {
         return Ok(());
@@ -224,7 +190,7 @@ struct Context {
     truncated: bool,
 }
 
-pub(crate) fn context(root: &Path, query: Option<&str>) -> Result<String> {
+pub(crate) fn context(root: &Path, query: Option<&str>, with_recent: bool) -> Result<String> {
     let terms = query.map(literal_terms).transpose()?;
     let path = database(root)?;
     let mut out = Context::default();
@@ -232,7 +198,15 @@ pub(crate) fn context(root: &Path, query: Option<&str>) -> Result<String> {
         return Ok(serde_json::to_string(&out)?);
     }
     let db = connect(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let mut stmt = db.prepare(if terms.is_some() {
+    let mut stmt = db.prepare(if with_recent && terms.is_some() {
+        "WITH focus AS (SELECT rowid AS id FROM terms WHERE terms MATCH ? ORDER BY rowid DESC LIMIT 4),
+              recent AS (SELECT id FROM notes ORDER BY id DESC LIMIT 25),
+              candidates AS (SELECT id, 0 AS priority FROM focus UNION ALL SELECT id, 1 FROM recent),
+              ranked AS (SELECT id, MIN(priority) AS priority FROM candidates GROUP BY id
+                         ORDER BY priority, id DESC LIMIT 25)
+         SELECT key,fact,why,revisit,files,digest FROM ranked JOIN notes USING (id)
+         ORDER BY priority, id DESC"
+    } else if terms.is_some() {
         "SELECT key,fact,why,revisit,files,digest FROM notes WHERE id IN
          (SELECT rowid FROM terms WHERE terms MATCH ? ORDER BY rowid DESC LIMIT 25)
          ORDER BY id DESC"

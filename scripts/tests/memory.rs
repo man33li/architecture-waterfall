@@ -59,6 +59,52 @@ fn context(root: &Path, query: Option<&str>) -> Value {
 }
 
 #[test]
+fn resumed_context_prioritizes_matches_without_reviving_obsolete_inputs() {
+    let temp = tempdir().unwrap();
+    let root = project(temp.path(), "repo");
+    fs::write(root.join("older.rs"), "before").unwrap();
+    run(
+        &root,
+        &["remember", "older", "driver", "why", "when", "older.rs"],
+    );
+    for n in 0..9 {
+        remember(&root, &format!("later{n}"), "current work");
+    }
+    remember(&root, "both", "driver");
+    let recall = || -> Value {
+        serde_json::from_slice(&success(
+            aw(&root, &["context", "--with-recent", "driver"])
+                .output()
+                .unwrap(),
+        ))
+        .unwrap()
+    };
+    let result = recall();
+    assert_eq!(result["notes"][0]["key"], "both");
+    assert_eq!(result["notes"][1]["key"], "older");
+    assert_eq!(result["notes"][2]["key"], "later8");
+    assert_eq!(
+        result["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|n| n["key"] == "both")
+            .count(),
+        1
+    );
+    fs::write(root.join("older.rs"), "after").unwrap();
+    let changed = recall();
+    assert_eq!(changed["stale"], json!(["older"]));
+    assert!(
+        !changed["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["key"] == "older")
+    );
+}
+
+#[test]
 fn recall_reindexes_replacements_and_forgets_only_the_exact_key() {
     let home = tempdir().unwrap();
     let root = project(home.path(), "repo");

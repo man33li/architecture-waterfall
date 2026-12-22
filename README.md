@@ -73,6 +73,12 @@ Classic Waterfall supplies phase ownership; Lean Waterfall scales coordination t
 
 This is the **portable skill**, not a Pi extension. It does not install worker profiles, a scheduler, a sandbox, an automatic memory hook or a `law.py` ledger. Use the host's existing capabilities and the project's actual acceptance procedure. If a required reviewer or runtime is unavailable, that verdict remains open.
 
+## Product tracking and shared work
+
+The [factory tools](scripts/FACTORY.md) turn one plan into product requirements (PRD), technical requirements (TRD), decision records (ADRs), dependencies and artifact-bound check results. Parallel builders can use a project-local reader/writer coordinator for files **and** related business rules. A completed worker never closes the product.
+
+The optional Pi adapter adds the live Waterfall widget, `/aw-status`, `/aw-records` and automatic check capture to a compatible **standing-delegation-v1** runtime. The portable installer copies the source; it never activates a Pi extension. Other hosts can use the Rust CLI directly. They do not acquire Pi's runtime hooks by discovering the skill.
+
 ## Builder approvals
 
 The orchestrator handles assignments, not the developer. Use an existing, valid project delegation policy for covered work without a prompt per builder. Permissions to edit, run checks and approve a result are separate. If a host supports editing but not test execution, a builder can return a patch for main to check. If delegation is unavailable, main continues work it is authorized to perform. Explicitly required delegation still needs permission.
