@@ -11,9 +11,14 @@ const base = fs.realpathSync(source), aw = fs.realpathSync(binary);
 const dest = path.join(fs.realpathSync(path.dirname(target)),path.basename(target));
 if (dest === base || dest.startsWith(base + path.sep)) throw Error('Stage outside the existing release');
 fs.accessSync(aw,fs.constants.X_OK);
-const portable = fs.readFileSync(path.join(here, '../../SKILL.md'), 'utf8');
-const [design] = portable.match(/^## Codebase and API design\r?\n[\s\S]*?(?=^## )/m) ?? [];
-if (!design) throw Error('Missing shared design section in portable SKILL.md');
+const portable = fs.readFileSync(path.join(here, '../../SKILL.md'), 'utf8').replaceAll('\r\n', '\n');
+function section(heading) {
+  const start = portable.indexOf(`\n${heading}\n`);
+  if (start < 0) throw Error(`Missing portable skill section: ${heading}`);
+  return portable.slice(start + 1).split(/\n#{2,3} /, 1)[0].trimEnd() + '\n';
+}
+const design = section('## Codebase and API design');
+const roles = section('### Default roles and reasoning effort');
 fs.mkdirSync(dest,{mode:0o700});
 try {
   for (const file of ['extension.mjs','native-host.mjs','child-policy.mjs','design.mjs','handoff.mjs','memory.mjs',
@@ -23,7 +28,7 @@ try {
   fs.mkdirSync(path.join(dest,'bin'));
   fs.copyFileSync(aw, path.join(dest,'bin/aw'));
   fs.mkdirSync(path.join(dest,'factory'));
-  fs.writeFileSync(path.join(dest,'factory','design.md'), design.trimEnd() + '\n');
+  fs.writeFileSync(path.join(dest,'factory','design.md'), design);
   for (const name of ['monitor','coordination','service','widget','witness']) {
     fs.copyFileSync(path.join(here, name+'.mjs'),path.join(dest,'factory',name+'.mjs'));
   }
@@ -31,7 +36,7 @@ try {
   execFileSync('patch',['--batch','--forward','--fuzz=0','-p1','-i',path.join(here,'standing.patch')],{cwd:dest});
   const skill = path.join(dest,'SKILL.md');
   if (fs.readFileSync(skill,'utf8').includes('## Product tracking in Pi')) throw Error('Base already has the tracking policy');
-  fs.appendFileSync(skill, '\n'+fs.readFileSync(path.join(here,'policy.md'),'utf8'));
+  fs.appendFileSync(skill, '\n'+fs.readFileSync(path.join(here,'policy.md'),'utf8')+'\n'+roles);
   fs.appendFileSync(path.join(dest,'OPERATIONS.md'),'\nSee aw-source/FACTORY.md for project tracking, shared reservations and safe cutover.\n');
   console.log(dest);
 } catch (e) {

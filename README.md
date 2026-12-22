@@ -73,6 +73,22 @@ Classic Waterfall supplies phase ownership; Lean Waterfall scales coordination t
 
 This is the **portable skill**, not a Pi extension. It does not install worker profiles, a scheduler, a sandbox, an automatic memory hook or a `law.py` ledger. Use the host's existing capabilities and the project's actual acceptance procedure. If a required reviewer or runtime is unavailable, that verdict remains open.
 
+## Model defaults
+
+[Default roles and reasoning effort](SKILL.md#default-roles-and-reasoning-effort) recommends Astra High for main. The skill does not override the host, start a team automatically or grant access. For a single OMP session with the model available, use `omp --model openai-codex/gpt-6.3-astra --thinking high`.
+
+For Pi, merge the following keys into the existing `~/.pi/agent/settings.json` **only if you want this default for all new Pi sessions**. Preserve other settings. Project, session and per-model overrides may take precedence.
+
+```json
+{
+  "defaultProvider": "openai-codex",
+  "defaultModel": "gpt-6.3-astra",
+  "defaultThinkingLevel": "high"
+}
+```
+
+The Pi overlay sends the role table to main only. The agent profiles still determine actual worker models, effort and tools. In particular, `terra` is a read-only advisor, while `workflow-builder` is the scoped implementation role.
+
 ## Designing for the next caller
 
 [Codebase and API design](SKILL.md#codebase-and-api-design) starts from how the product is used. For example, if a worker can finish rendering before the display has presented the frame, represent **rendered** and **presented** separately. Let the compositor confirm presentation. Check that a late or failed presentation never reports success. A comment telling every caller to wait is a weaker safeguard.

@@ -39,6 +39,22 @@ A task is one implementation action, a milestone joins related outcomes, and a f
 
 Work on the first missing connection between the user's action and the result. A supporting investigation or check is useful when it resolves a concrete uncertainty or verifies that connection. Do not spend another iteration on a substitute surface while the requested path is known to be disconnected. Tests validate the product; they do not prescribe the order of implementation.
 
+### Default roles and reasoning effort
+
+Prefer these assignments when the host supports them. Respect explicit model choices, available providers, budgets and grants. A skill cannot switch its own host model. On other hosts use equivalent approved capabilities, not a new provider or a mandatory roster.
+
+| Responsibility | Preferred model | Effort |
+| --- | --- | --- |
+| Main: product decisions, planning, integration and delivery | GPT-6.3 Astra | high |
+| Architect: consequential subsystem choices | GPT-6.3 Astra | high |
+| Scout: locate code, callers and evidence | GPT-6 Luna | low |
+| Advisor: bounded research and proposals | GPT-6.1 Terra | medium |
+| Builder: isolated implementation and local checks | GPT-6.1 Terra | medium |
+| Reviewer: independent acceptance | GPT-6.2 Sol | high |
+| Tester: independent user journey and recovery | GPT-6.2 Sol | medium |
+
+Use minimal effort for mechanical work where available. Escalate only the disputed decision: Sol high for complex implementation **only with a separately authorized builder route**, Sol xhigh for a difficult architectural challenge. Reserve max for exceptional unresolved problems. These are options, not additional required profiles. Never turn a read-only advisor into a writer. A non-author must review risky changes; prefer a different model from the implementer when available. If Sol wrote the change, prefer a fresh non-author Astra reviewer, not an authoring session.
+
 ### Scale the team to the work
 
 Work inline for small or tightly coupled changes. On substantial parallel work, main owns the product goal, shared contracts and integration. Delegate independent implementation when it shortens delivery. If setup would cost more than the change, do the authorized work directly unless the developer specifically requires delegation.
