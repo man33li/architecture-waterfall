@@ -50,29 +50,76 @@ export function privateRead(file) {
     return JSON.parse(fs.readFileSync(fd, 'utf8'));
   } finally { fs.closeSync(fd); }
 }
-export function saveProject(dir, root, policy) {
+function registration(dir, root) {
   privateDirectory(dir);
   privateDirectory(path.join(dir,'projects'));
   const stats = fs.statSync(root);
   if (!stats.isDirectory() || root === '/' || fs.realpathSync(root) !== root || dir === root || dir.startsWith(root+path.sep) || root.startsWith(dir+path.sep))
     throw Error('Keep Waterfall and the project in separate canonical directories');
-  const file = permitFile(dir,root);
-  if (policy === null) { fs.rmSync(file,{force:true}); return; }
-  rejectSecrets(policy);
-  const body = JSON.stringify({root, dev:stats.dev, ino:stats.ino, policy});
+  return {root, dev:stats.dev, ino:stats.ino};
+}
+
+function saveRecord(file, record) {
+  const body = JSON.stringify(record);
   if (Buffer.byteLength(body) > 131072) throw Error('Project policy too large');
   const tmp = `${file}.${randomUUID()}`;
   fs.writeFileSync(tmp, body, {flag:'wx',mode:0o600});
   try { fs.renameSync(tmp,file); } finally { fs.rmSync(tmp,{force:true}); }
 }
+export function saveProject(dir, root, policy) {
+  // A null policy is an explicit exclusion, even inside an approved parent.
+  rejectSecrets(policy);
+  saveRecord(permitFile(dir,root), {...registration(dir,root),policy});
+}
+
+function ownedDirectory(root) {
+  const stat = fs.lstatSync(root);
+  return stat.isDirectory() && stat.uid === process.getuid() && !(stat.mode & 0o022);
+}
+
+const parentFile = (dir, parent) => path.join(dir,'projects','parent-'+projectKey(parent)+'.json');
+export function trustParent(dir, parent) {
+  const record = registration(dir,parent);
+  if (!ownedDirectory(parent)) throw Error('Use a user-owned parent without group or other write access');
+  saveRecord(parentFile(dir,parent), record);
+}
+
+function matches(record, root) {
+  const stats = fs.statSync(root);
+  return record.root === root && record.ino === stats.ino && record.dev === stats.dev;
+}
+
+function trustedChild(root) {
+  const parent = path.dirname(root);
+  if (path.basename(root).startsWith('.') || !ownedDirectory(root)) return false;
+  const record = privateRead(parentFile(home,parent));
+  return matches(record,parent) && ownedDirectory(parent);
+}
+
+// Only a main session may pin a new project. Never replace a registration,
+// exclusion or stale identity; a directory at the same path could be unrelated.
+export function activateProject(root) {
+  if (fs.existsSync(permitFile(home,root))) return registered(root);
+  if (root === '/' || home === root || home.startsWith(root+path.sep) || root.startsWith(home+path.sep)) return false;
+  try {
+    if (!trustedChild(root)) return false;
+    const record = registration(home,root);
+    fs.writeFileSync(permitFile(home,root), JSON.stringify({...record,automatic:true,policy:{}}),
+      {flag:'wx',mode:0o600});
+  } catch (e) {
+    if (e.code === 'ENOENT') return false;
+    if (e.code !== 'EEXIST') throw e;
+  }
+  return registered(root);
+}
+
 export function projectPolicy(root) {
   if (!root) return null;
   try {
     privateDirectory(home);
     privateDirectory(path.join(home,'projects'));
     const data = privateRead(permitFile(home,root));
-    const stats = fs.statSync(root);
-    return data.root === root && data.ino === stats.ino && data.dev === stats.dev ? data.policy : null;
+    return matches(data,root) && (!data.automatic || trustedChild(root)) ? data.policy : null;
   } catch (e) {
     if (e.code === 'ENOENT') return null;
     throw e;

@@ -2,12 +2,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { accessList, home, privateRead, saveProject } from './service.mjs';
+import { accessList, home, privateRead, saveProject, trustParent } from './service.mjs';
 import { mainModel, profile, roles } from './roles.mjs';
 
 const usage = `node scripts/omp/stage.mjs AW_BINARY NEW_PACKAGE PROJECT [PROJECT...]
        node scripts/omp/stage.mjs --project PACKAGE PROJECT [PRIVATE_POLICY.json]
-       node scripts/omp/stage.mjs --remove PACKAGE PROJECT`;
+       node scripts/omp/stage.mjs --remove PACKAGE PROJECT
+       node scripts/omp/stage.mjs --trust-parent PACKAGE PROJECTS_DIRECTORY`;
 const [mode, destination, ...roots] = process.argv.slice(2);
 if (!mode || !destination || !roots.length) throw Error(usage);
 process.umask(0o077);
@@ -54,7 +55,12 @@ function policyFor(root, filename) {
   return policy;
 }
 
-if (mode === '--project' || mode === '--remove') {
+if (mode === '--trust-parent') {
+  if (roots.length !== 1) throw Error(usage);
+  const parent = fs.realpathSync(roots[0]);
+  trustParent(fs.realpathSync(destination),parent);
+  console.log(`Enabled automatic Waterfall activation for owned projects directly under ${parent}`);
+} else if (mode === '--project' || mode === '--remove') {
   if (roots.length > (mode === '--project' ? 2 : 1)) throw Error(usage);
   const dir = fs.realpathSync(destination), root = fs.realpathSync(roots[0]);
   saveProject(dir,root,mode === '--remove' ? null : policyFor(root,roots[1]));

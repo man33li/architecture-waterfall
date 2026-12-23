@@ -75,6 +75,8 @@ Use [the staged extension](../README.md#full-omp-integration) in a trusted check
 
 ### Operator setup
 
+`node scripts/omp/stage.mjs --trust-parent "$AW_PACKAGE" "$HOME/Projects"` enables automatic registration on first main-session use of a non-hidden, direct child of that canonical directory. Both directories must be user-owned, with no group or other write access. This is an explicit trust decision for current and future projects there, not a repository safety check. Do not include untrusted downloads. The package stores filesystem identities privately; an outside symlink target, nested directory, explicitly excluded path or replacement at a pinned path does not auto-activate. Use exact registration for exceptions. No automatic registration authorizes builders or tester drivers. `--remove` leaves an exclusion to prevent automatic re-enrollment. Use `/aw-enable` to intentionally enable that checkout again.
+
 To add a checkout or replace its policy, from the source directory run `node scripts/omp/stage.mjs --project "$AW_PACKAGE" "$PROJECT"` (no worker grants) or append the absolute path to an owner-only 0600 JSON policy outside the checkout. Use `--remove "$AW_PACKAGE" "$PROJECT"` instead to unregister. Reopen the session after a registration change. A policy names the exact canonical `root` and optional `builders` and `tester` sections. Use file paths or directory prefixes ending in `/` for standing grants; assignments themselves use exact paths. Keep credentials, private data and acceptance oracles out of writable scopes.
 
 ```json
@@ -104,6 +106,7 @@ From the source checkout, after building the helper:
 
 ```sh
 export AW_BINARY="$PWD/scripts/target/release/aw"
+python3 -B tests/omp/automatic.py
 python3 -B tests/omp/journey.py
 python3 -B tests/omp/workers.py
 python3 -B tests/omp/terminal.py

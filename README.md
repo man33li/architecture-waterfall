@@ -39,7 +39,15 @@ omp --extension "$AW_PACKAGE"
 
 To load automatically on future starts, add that **package directory**, not `index.js`, to the active profile's existing `extensions:` list in `~/.omp/agent/config.yml`. Keep existing entries. Project extension lists can replace the profile list. For an isolated trial use `--extension` only. Optionally add `--config "$AW_PACKAGE/defaults.yml"` for Astra High and native task isolation without automatic patch application. The extension does not silently switch your main model. Use `task.agentModelOverrides` to map its eight `aw-` worker roles to other available models.
 
-Start with a normal request. In another trusted checkout, `/aw-enable` registers that project once without granting worker access. `/aw-status` inspects the goal, proof, ownership and blockers, `/aw-records` shows the generated brief, `/aw-widget off|on` toggles the display, and `Alt+A` opens OMP's Agent Hub. `/aw-build` moves an agreed plan to a fresh delivery session. No command is required to start routine work. See [OMP setup, authority and tests](scripts/FACTORY.md#native-omp) before enabling writable workers or application drivers.
+For automatic activation in new checkouts, explicitly trust a dedicated projects directory once. Use this **only** if its direct project folders are trusted. From the source checkout:
+
+```sh
+node scripts/omp/stage.mjs --trust-parent "$AW_PACKAGE" "$HOME/Projects"
+```
+
+Open a project root with `omp`, `omp --continue` or `omp --resume`. No workflow prompt is necessary. `omp --no-extensions` skips automatic extension loading for that session; do not also specify `-e`. Named profiles have separate settings. A separately installed skill is controlled by the host's skill settings.
+
+Start with a normal request. `/aw-enable` still registers an individual checkout outside the automatic scope without granting worker access. `/aw-status` inspects the goal, proof, ownership and blockers, `/aw-records` shows the generated brief, `/aw-widget off|on` toggles the display, and `Alt+A` opens OMP's Agent Hub. `/aw-build` moves an agreed plan to a fresh delivery session. No command is required to start routine work. See [OMP setup, authority and tests](scripts/FACTORY.md#native-omp) before enabling writable workers or application drivers.
 
 To update, stage a fresh directory, review its project grants, test it and point the same extension entry at it. Preserve the previous directory until its sessions and workers finish. To roll back, restore that entry and start a fresh session. Never load both releases together.
 

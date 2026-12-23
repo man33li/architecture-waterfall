@@ -150,8 +150,8 @@ class Host:
                     os.killpg(proc.pid, signal.SIGKILL)
 
     @contextmanager
-    def rpc(self, session=None, no_ui=False, root=None):
-        args = ['--mode', 'rpc-ui']
+    def rpc(self, session=None, no_ui=False, root=None, flags=()):
+        args = ['--mode', 'rpc-ui', *flags]
         if no_ui:
             args.append('--no-ui')
         if session is not None:

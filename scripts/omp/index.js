@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { accessList, clean, delegation, home, projectKey, projectPolicy, registered, rejectSecrets, request, result, saveProject } from './service.mjs';
+import { accessList, activateProject, clean, delegation, home, projectKey, projectPolicy, registered, rejectSecrets, request, result, saveProject } from './service.mjs';
 import { lines, summary } from './widget.mjs';
 import { inputSchema, inspectArgs, inspectDescription } from './capabilities.mjs';
 import { focus, recall, registerMemory } from './memory.mjs';
@@ -53,7 +53,7 @@ export default function waterfall(pi) {
   const host = {
     root:null, run:null, view:null, generation:0, interactive:false, progressed:false, held:false, builders:true,
     deferred:new Set(), summary, session:ctx=>ctx.sessionManager.getSessionId(),
-    enabled(ctx) { return isMain(ctx) && Boolean(host.root) && currentDirectory(ctx) === host.root && registered(host.root); },
+    enabled(ctx) { return isMain(ctx) && Boolean(host.root) && ctx.isProjectTrusted() && currentDirectory(ctx) === host.root && registered(host.root); },
     flow(op, args={}, run=host.run) { return request(host.root,'flow',{...args,op,run}); },
     update(ctx,view) {
       if (view.run !== host.run) { host.progressed = false; host.held = false; }
@@ -136,7 +136,13 @@ export default function waterfall(pi) {
     if (!isMain(ctx)) return;
     if (ctx.hasUI) ctx.ui.setWidget(key,undefined);
     const root = currentDirectory(ctx);
-    if (!registered(root)) return;
+    if (!ctx.isProjectTrusted()) return;
+    try {
+      if (!activateProject(root)) return;
+    } catch (error) {
+      if (ctx.hasUI) ctx.ui.notify('Waterfall inactive: '+clean(error.message),'warning');
+      return;
+    }
     host.root = root;
     const entry = ctx.sessionManager.getBranch().findLast(e => e.type === 'custom' && e.customType === key);
     if (entry?.data?.project === projectKey(root)) {
@@ -201,7 +207,7 @@ export default function waterfall(pi) {
       clearTurn(); host.interactive = true; host.query = focus(event.prompt);
       host.safeRefresh(ctx);
     }
-    return {systemPrompt:[...event.systemPrompt,main]};
+    if (!event.systemPrompt.some(part => part.includes(main))) return {systemPrompt:[...event.systemPrompt,main]};
   });
   pi.on('before_subagent_spawn',(event,ctx)=>{
     if (Object.hasOwn(roles,event.agent) && !host.enabled(ctx)) return {block:true,reason:'Waterfall roles require an enabled main project'};
@@ -269,7 +275,7 @@ export default function waterfall(pi) {
 
   pi.registerCommand('aw-enable',{description:'Enable Waterfall for this trusted checkout without granting worker access',
     async handler(_args,ctx) {
-      if (!isMain(ctx) || !ctx.hasUI) return;
+      if (!isMain(ctx) || !ctx.hasUI || !ctx.isProjectTrusted()) return;
       if (host.enabled(ctx)) return ctx.ui.notify('Waterfall is already enabled here.','info');
       const root = currentDirectory(ctx);
       if (!await ctx.ui.confirm('Enable Architecture Waterfall?',`Use project-local recall and tracking for ${JSON.stringify(root)}? No builder or tester grant.`)) return;
