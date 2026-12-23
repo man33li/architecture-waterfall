@@ -69,10 +69,12 @@ def main():
             check(team,rpc,'researcher','CustomHard','gpt-6.3-astra','xhigh','[hard] ')
             check(team,rpc,'reviewer','CustomReviewer','gpt-6.3-astra','medium')
             check(team,rpc,'reviewer','OtherAuthor','gpt-6-luna','medium','[author:gpt-6.3-astra] ')
-        data['task']['agentModelOverrides']={'aw-scout':'fixture/gpt-6.2-sol:medium'}
+        data['task']['agentModelOverrides']={'aw-scout':'fixture/gpt-6.2-sol:medium',
+                                            'aw-complex-builder':'fixture/gpt-6-luna:low'}
         config.write_text(json.dumps(data))
         with h.rpc() as rpc:
             check(team,rpc,'scout','Override','gpt-6.2-sol','medium')
+            check(team,rpc,'researcher','BorrowRole','gpt-6.2-sol','high','[hard] ')
         assert json.loads(config.read_text())['retry']==data['retry']
         models=agent/'models.yml'
         catalog=json.loads(models.read_text())

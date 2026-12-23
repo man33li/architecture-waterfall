@@ -198,6 +198,7 @@ export default function waterfall(pi) {
   pi.on('session_shutdown',(_e,ctx)=>{ clearTurn(); host.root = null; if (ctx.hasUI && isMain(ctx)) ctx.ui.setWidget(key,undefined); });
   pi.on('session_compact',(_e,ctx)=>{ if (host.enabled(ctx)) host.safeRefresh(ctx); });
   const routing = router(pi,ctx=>host.enabled(ctx),()=>host.run);
+  for (const event of ['session_switch','session_branch','session_clear']) pi.on(event,routing.restore);
   const dispatch = new Map();
   pi.on('session_shutdown',()=>dispatch.clear());
   pi.on('session_stop',()=>dispatch.clear());

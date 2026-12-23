@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { request, clean } from './service.mjs';
 import { router } from './routing.mjs';
-import { piRoles, resolveProfile } from './roles.mjs';
+import { checkPreflight, piRoles, resolveProfile } from './roles.mjs';
 import { inputSchema, outputSchema, inspectArgs, inspectDescription } from './capabilities.mjs';
 import { holdInline, rejectSecrets, rejectedLaunch, releaseRetired, sweep } from './coordination.mjs';
 import { lines, summary } from './widget.mjs';
@@ -407,6 +407,7 @@ export function registerFactory(pi) {
       } });
   }
   return {
+    checkPreflight,
     async route(ctx,call) {
       if (!Object.hasOwn(piRoles,call.agent)) throw Error('Use a named Waterfall role only');
       if (call.model) throw Error('Native profiles own model selection');
@@ -414,7 +415,7 @@ export function registerFactory(pi) {
       const writer = role==='builder' || role==='complex-builder';
       if (!writer && role!=='reviewer' && role!=='researcher') return;
       const choice = await routing.route(ctx,role,call.task,async candidate=>{
-        const profile = await resolveProfile(pi,ctx,candidate);
+        const profile = await resolveProfile(pi,ctx,candidate,role==='reviewer' && candidate!==role);
         if (profile) return {id:profile.id,selector:candidate===role ? undefined : profile.selector};
       });
       return () => {

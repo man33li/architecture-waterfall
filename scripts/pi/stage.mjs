@@ -160,6 +160,7 @@ try {
   }
   if (!upgrade) {
     applyPatch(routed ? 'native-routing.patch' : 'routing.patch');
+    applyPatch('preflight.patch');
     const file = path.join(dest,'SKILL.md');
     const current = fs.readFileSync(file,'utf8');
     const start = heading(current,routing);

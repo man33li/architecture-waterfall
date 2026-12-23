@@ -1,0 +1,7 @@
+--- a/native-host.mjs
++++ b/native-host.mjs
+@@ -72,3 +72,4 @@
+       const [required, ceilings] = await Promise.all(['required-child-extensions', 'capability-ceiling'].map(name => import(pathToFileURL(req.resolve('pi-subagents/' + name)).href)));
++      await factory.checkPreflight();
+       if (current !== epoch) return;
+       const sessionId = ctx.sessionManager.getSessionId();

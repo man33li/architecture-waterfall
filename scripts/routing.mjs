@@ -54,5 +54,5 @@ export function router(pi, enabled, objective) {
     if (fallback || native) return fallback ?? native;
     throw Error('No configured reviewer model is available');
   }
-  return {route,record};
+  return {route,record,restore};
 }

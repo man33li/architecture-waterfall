@@ -1,5 +1,4 @@
 import {createRequire} from 'node:module';
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -14,8 +13,7 @@ function loadPreflight() {
   const home = process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), '.pi/agent');
   const req = createRequire(path.join(home,'npm/package.json'));
   const install = process.env.PI_MANAGED_INSTALL_ROOT || path.join(os.userInfo().homedir,'.pi/agent/install');
-  const version = fs.readFileSync(path.join(install,'current-version'),'utf8').trim();
-  const release = path.join(install,'releases',version);
+  const release = path.join(install,'releases','1.11.0');
   const sdk = createRequire(path.join(release,'package.json'));
   const {createJiti} = sdk('jiti');
   const peers = ['pi-coding-agent','pi-agent-core','pi-ai','pi-tui'];
@@ -27,8 +25,14 @@ function loadPreflight() {
   return createJiti(import.meta.url,{alias}).import(req.resolve('pi-subagents/preflight'));
 }
 
-export async function resolveProfile(pi,ctx,role) {
-  const {resolveSubagentLaunchContract} = await (preflight ??= loadPreflight());
+export async function checkPreflight() {
+  const api = await (preflight ??= loadPreflight());
+  if (typeof api.resolveSubagentLaunchContract!=='function') throw Error('Missing pi-subagents preflight API');
+  return api;
+}
+
+export async function resolveProfile(pi,ctx,role,optional) {
+  const {resolveSubagentLaunchContract} = await checkPreflight();
   const availableModels = ctx.modelRegistry.getAvailable();
   const result = await resolveSubagentLaunchContract({
     agent:profiles[role], agentScope:'user', cwd:ctx.cwd, context:'fresh', artifacts:false, projectTrusted:ctx.isProjectTrusted(),
@@ -36,7 +40,7 @@ export async function resolveProfile(pi,ctx,role) {
     availableModels, knownProviders:()=>ctx.modelRegistry.getAll().map(model=>model.provider),
   });
   if (!result.ok) {
-    if (result.code==='missing_agent') return;
+    if (optional || result.code==='missing_agent') return;
     throw Error(result.message);
   }
   const selector = result.contract.model;
