@@ -1,0 +1,90 @@
+"""AW_BINARY=/absolute/path/to/aw python3 tests/omp/terminal.py"""
+import errno
+import fcntl
+import os
+import pty
+import re
+import select
+import struct
+import termios
+import time
+
+from host import Host, call, content, text
+
+
+PLAN = {'goal': 'Ship greeting', 'artifact': 'greet.txt', 'inputs': [], 'design': 'Plain text greeting',
+        'criteria': ['Says Hello'], 'checks': ['grep -qx Hello greet.txt']}
+DONE = 'Greeting check completed.'
+# Remove OSC (including window titles) and CSI control sequences, leaving the painted rows.
+ANSI = re.compile(rb'\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]')
+
+
+def interact(host, master):
+    def expect(*labels):
+        # Only output following the last input counts. With no labels, drain to EOF on /exit.
+        deadline = time.monotonic() + 20
+        raw = bytearray()
+        visible = ''
+        while (left := deadline - time.monotonic()) > 0 and select.select([master], [], [], left)[0]:
+            host.check()
+            try:
+                data = os.read(master, 65536)
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
+                data = b''  # Linux PTY slave closed
+            if not data:
+                if not labels:
+                    return
+                break
+            if labels:
+                raw.extend(data)
+                visible = ANSI.sub(b'', raw).decode(errors='replace')
+                if all(label in visible for label in labels):
+                    return
+        raise AssertionError(f'Expected {labels or "EOF"} after {len(host.requests)} requests: {visible[-2500:]}')
+
+    def enter(line):
+        os.write(master, line.encode())
+        expect(line)
+        os.write(master, b'\r')
+
+    expect('Waterfall · Idle')
+    os.write(master,b'\x1ba')
+    expect('No agents in this session', 'close')
+    os.write(master,b'\x1b')
+    expect('Fixture')
+    enter('Create a greeting file and verify it.')
+    expect('Waterfall · Proven (checks only)', DONE)
+    assert (host.root / PLAN['artifact']).read_text() == 'Hello\n'
+    # The status command must display the same run OMP returned to the model.
+    result = next(content(m) for m in host.requests[1]['messages'] if m.get('tool_call_id') == 'call_plan')
+    run = re.search(r'"run"\s*:\s*"([0-9a-f-]{36})"', result)
+    assert run, result
+    enter('/aw-status')
+    expect('Run: ' + run[1], 'Goal: ' + PLAN['goal'], 'OMP todos 1/1')
+    enter('/aw-records')
+    expect('# PRD', PLAN['goal'], '# TRD', PLAN['design'])
+    enter('/exit')
+    expect()
+    assert len(host.requests) == 6, 'Slash commands must not call the model'
+
+
+def main():
+    replies = iter([call('aw_plan', PLAN, id='call_plan'),
+                    call('todo', {'op':'init','items':['Prepare greeting']}),
+                    call('write', {'path': PLAN['artifact'], 'content': 'Hello\n'}),
+                    call('todo', {'op':'done','task':'Prepare greeting'}),
+                    call('bash', {'command': PLAN['checks'][0]}), text(DONE)])
+    with Host(lambda req: next(replies),configured=True) as host:
+        master, slave = pty.openpty()
+        with os.fdopen(master, 'rb+', buffering=0) as tty, os.fdopen(slave, 'rb+', buffering=0) as display:
+            fcntl.ioctl(display, termios.TIOCSWINSZ, struct.pack('HHHH', 64, 160, 0, 0))
+            with host.process(stdin=display, stdout=display, stderr=display):
+                display.close()
+                interact(host, tty.fileno())
+    print('OMP PTY: Idle to Proven, matching /aw-status and PRD/TRD via /aw-records.')
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,6 @@
+{
+  "name": "architecture-waterfall-omp",
+  "private": true,
+  "type": "module",
+  "omp": {"extensions": ["./index.js"]}
+}

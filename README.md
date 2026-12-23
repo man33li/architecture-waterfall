@@ -24,6 +24,25 @@ sh install.sh "${PROJECT:?Set PROJECT to the target project root}/.agents/skills
 
 If you want a **host-specific** project installation instead of the shared one, use `"$PROJECT/.omp/skills"` for OMP or `"$PROJECT/.pi/skills"` for Pi. To try the skill in OMP **without installing**, run `omp --skill /absolute/path/to/architecture-waterfall` from your project, pointing at the extracted directory containing `SKILL.md`.
 
+### Full OMP integration
+
+The [native extension](scripts/omp) runs the same portable method with OMP's own forms, tasks, Agent Hub and session hooks, plus the Rust engine. It does not require Pi or a second memory service. Use it **instead of** loading this skill separately. From the source checkout on Linux, use an absolute path to a trusted project, plus a new private package directory **outside** the project:
+
+```sh
+cargo build --locked --release --manifest-path scripts/Cargo.toml
+mkdir -p "$HOME/.local/share/architecture-waterfall"
+AW_PACKAGE="$HOME/.local/share/architecture-waterfall/omp-v1"
+node scripts/omp/stage.mjs "$PWD/scripts/target/release/aw" "$AW_PACKAGE" "${PROJECT:?Set PROJECT to a trusted checkout}"
+cd "$PROJECT"
+omp --extension "$AW_PACKAGE"
+```
+
+To load automatically on future starts, add that **package directory**, not `index.js`, to the active profile's existing `extensions:` list in `~/.omp/agent/config.yml`. Keep existing entries. Project extension lists can replace the profile list. For an isolated trial use `--extension` only. Optionally add `--config "$AW_PACKAGE/defaults.yml"` for Astra High and native task isolation without automatic patch application. The extension does not silently switch your main model. Use `task.agentModelOverrides` to map its eight `aw-` worker roles to other available models.
+
+Start with a normal request. In another trusted checkout, `/aw-enable` registers that project once without granting worker access. `/aw-status` inspects the goal, proof, ownership and blockers, `/aw-records` shows the generated brief, `/aw-widget off|on` toggles the display, and `Alt+A` opens OMP's Agent Hub. `/aw-build` moves an agreed plan to a fresh delivery session. No command is required to start routine work. See [OMP setup, authority and tests](scripts/FACTORY.md#native-omp) before enabling writable workers or application drivers.
+
+To update, stage a fresh directory, review its project grants, test it and point the same extension entry at it. Preserve the previous directory until its sessions and workers finish. To roll back, restore that entry and start a fresh session. Never load both releases together.
+
 ### Claude Code
 
 ```sh
@@ -71,7 +90,7 @@ If discovery fails, check that the path ends in `architecture-waterfall/SKILL.md
 
 Classic Waterfall supplies phase ownership; Lean Waterfall scales coordination to the task. Classic Architecture Law informs the data-oriented design choices. Return 4 supplies the seven review questions and the risky-change proof loop: build, check invariants, run named tests and obtain non-author review. Small reversible edits stay inline. Use isolated builders only when they help; check their combined work at the actual user entry point.
 
-This is the **portable skill**, not a Pi extension. It does not install worker profiles, a scheduler, a sandbox, an automatic memory hook or a `law.py` ledger. Use the host's existing capabilities and the project's actual acceptance procedure. If a required reviewer or runtime is unavailable, that verdict remains open.
+Installing **only the portable skill** does not activate a runtime adapter, worker profiles, a sandbox, automatic recall or a `law.py` ledger. Use the host's existing capabilities and the project's actual acceptance procedure. If a required reviewer or runtime is unavailable, that verdict remains open.
 
 ### Start with the idea
 
@@ -79,7 +98,7 @@ This is the **portable skill**, not a Pi extension. It does not install worker p
 
 [Collaborative planning](scripts/PLANNING.md) is part of Plan, not a one-time onboarding step. For example, the orchestrator can ask what should happen to a custom Fajr reminder when a shared offset changes. It should investigate platform constraints itself. You see the intended journey, tradeoffs and proposed result before the team commits to decisions you did not specify. Correct the brief or agree to it. A clear request, routine engineering choice or technical correction does not require approval.
 
-On Pi with the planning adapter, answer in the native dialogs. Escape leaves the decision open. If you requested implementation, continue from the agreed plan in place; `/aw-build` is an optional fresh-session handoff from an idle agreed Build plan. Other hosts use their own forms or conversation. No need to write a second prompt or restart an existing project.
+On OMP or Pi with the planning adapter, answer in the native dialogs. Escape leaves the decision open. If you requested implementation, continue from the agreed plan in place; `/aw-build` is an optional fresh-session handoff from an idle agreed Build plan. Other hosts use their own forms or conversation. No need to write a second prompt or restart an existing project.
 
 ## Model defaults
 

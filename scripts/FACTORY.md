@@ -4,7 +4,7 @@
 
 Ask for the outcome in one request. The orchestrator uses the plan it already needs on a substantial job. There is no requirement to name tasks, write three documents, run `aw`, maintain locks, approve milestones or turn on a dashboard. Small work stays inline. No extra inference service reads your conversations.
 
-With the optional **Pi adapter**, the orchestrator uses `aw_plan` instead of writing a separate prose plan. For ambiguous product decisions you can answer questions and correct the proposed result in Pi. The following are derived from the same state:
+With the **OMP or Pi adapter**, the orchestrator uses `aw_plan` instead of writing a separate prose plan. For ambiguous product decisions you can answer questions and correct the proposed result in the host. The following are derived from the same state:
 
 - **PRD**: goal, delivered artifact and observable criteria.
 - **TRD**: design, relevant inputs, commands, hierarchy, dependencies and shared contracts.
@@ -44,7 +44,7 @@ JSON
 aw records billing
 ```
 
-Send the same shape without `op` and `run` to Pi's `aw_plan`. For a separate goal use `newObjective:true`; for a revision submit the full plan. Use empty `artifact` for source-only work with explicit file inputs. Use an empty check string for a manual criterion. Use `after` for step dependency IDs. Keep setup minimal: only list steps that could affect what main does next.
+Send the same shape without `op` and `run` to `aw_plan` on OMP or Pi. For a separate goal use `newObjective:true`; for a revision submit the full plan. Use empty `artifact` for source-only work with explicit file inputs. Use an empty check string for a manual criterion. Use `after` for step dependency IDs. Keep setup minimal: only list steps that could affect what main does next.
 
 CLI event protocol (always include `run`): `step` with `id,state` (`ready`, `blocked`, `done`), `blocked`, `resume`, `fix` or `replan` (give `reason` for a failure or block); `candidate` before verification; `check` with the **returned** `candidate` token, zero-based `criterion`, `passed` boolean and `evidence`. A failed check returns to Build; a disproved design needs a revised plan. `status`, `list` and `records` read the projections. The raw CLI is a trusted-host integration interface; it accepts caller attestations, does not run commands, and must not be exposed as a grading tool to builders. New evidence requires real checks. Files outside the declared inputs, toolchains, services and runtime state need separate verification.
 
@@ -61,6 +61,55 @@ The Pi bridge shares compact signals between active builders in the same session
 Pi's ordinary `edit` and `write` tools hold a reservation through the operation. Concurrent plans at the same root use the same contract index. File membership is derived transactionally even for a different session; use stable IDs and update obsolete mappings by revising the owning plan. A missing helper with no live registry participants permits ordinary inline work, not an uncoordinated new builder.
 
 This is cooperative concurrency control, **not OS-wide locking**. Unmanaged shells, editors, other registry roots and processes outside this adapter do not participate. Keep one canonical checkout and state location. Never route around a conflict. Unlisted dependencies or business rules cannot be inferred; exercise the integrated behavior even after a clean merge. Keep the private SQLite state (next to the field guide) and lane registry outside the checkout. Same-user processes and installed extensions are trusted. State is local and unencrypted.
+
+## Native OMP
+
+Use [the staged extension](../README.md#full-omp-integration) in a trusted checkout with OMP 19.8.11. The staged directory contains the helper, skill, guides, eight task-agent profiles and the extension. Main is the ninth role. Use one extension directory per OMP configuration. Explicit project registration uses the canonical directory and its filesystem identity; do not infer authorization from `isProjectTrusted()` (always true in OMP). Unregistered checkouts do not receive the workflow or project recall. Registration does not delegate writes. Treat the operator, installed extensions, main, the state directory and project-local OMP configuration as trusted; OMP itself loads project configuration without a trust prompt.
+
+- Automatic context is ephemeral. Main gets the current objective or a short index and bounded, revalidated project notes. `aw_remember`, `aw_recall` and `aw_forget` update or focus the guide. Subagents receive role guidance, not main's history. OMP owns conversation compaction. No external embedding, summarization or polling service is required by this extension.
+- Use `intent: "plan"` on `aw_discuss` or `aw_plan` for a plan-only request. Timeouts, cancellation and headless mode leave decisions unresolved. Use `aw_progress` with `op: "open"` and `intent: "deliver"` only when implementation is requested. A resumed session reopens its selected run; a fresh session does not guess.
+- Native todos describe work, not evidence. The widget reads them after tool results. For edits via OMP's todo UI, optionally select `todo.backend: architecture-waterfall` if no other backend owns that setting. The backend mirrors counts, never vetoes updates. Agent Hub remains the worker dashboard.
+- Only a matching, completed foreground `bash` result can earn a command check. Never treat a launched service, background job, nested call or model assertion as an exit receipt. Use a foreground verification command when an asynchronous build completes. A bounded advisory stop hook can redirect an early handback after progress; it is not a perpetual loop or a replacement for the developer's authority.
+- For scoped builders, request edit-only delegation once through `aw_delegate` when wanted. `/aw-builders` shows the standing grant; `off` pauses new launches, `on` enables eligible launches and `revoke` removes the grant. A denied or missing grant leaves authorized inline work available. Use `aw_scope` with `lanes:[{name,read,write,create,tests}]`, then native `task` with those names and `aw-builder` or `aw-complex-builder`. The extension copies only assigned files into private proposal directories. Do not add a second `isolated` checkout. Child tools are `aw_read`, `aw_write`, optionally `aw_test`, and `yield`. No shell. `aw_handoff` fences each worker, checks drift and returns proposals; inspect and integrate only current results. `discard:true` retires an abandoned lane. Unmanaged shell edits, third-party agents and external programs are not locked. Private copies are not full OS sandboxes.
+- Operator-approved tests run fixed system argv with Linux bubblewrap, the private copy mounted read-only, no host checkout, credentials or network. Lack of isolation never expands execution rights. Tests are optional. Use a read-only `aw-reviewer` independent of the author to judge risky work. An `aw-tester` can operate a version-bound artifact through a separate operator-approved driver. Its `aw_observe` steps must include observation, action and re-observation before `aw_verdict`. The driver is trusted code running on the host, **not** a builder sandbox. Use a disposable target. No automatic device, network, credential or deployment grant. Observe the actual user-facing behavior; a CLI pass cannot certify an untested GUI.
+
+### Operator setup
+
+To add a checkout or replace its policy, from the source directory run `node scripts/omp/stage.mjs --project "$AW_PACKAGE" "$PROJECT"` (no worker grants) or append the absolute path to an owner-only 0600 JSON policy outside the checkout. Use `--remove "$AW_PACKAGE" "$PROJECT"` instead to unregister. Reopen the session after a registration change. A policy names the exact canonical `root` and optional `builders` and `tester` sections. Use file paths or directory prefixes ending in `/` for standing grants; assignments themselves use exact paths. Keep credentials, private data and acceptance oracles out of writable scopes.
+
+```json
+{
+  "root": "/srv/projects/example",
+  "builders": {
+    "read": ["src/contract.txt"],
+    "write": ["src/parser.sh"],
+    "create": ["src/format.sh"],
+    "tests": {"syntax": ["/bin/sh", "-n", "src/parser.sh"]}
+  },
+  "tester": {
+    "artifact": "dist/example",
+    "actions": {
+      "inspect": {"kind": "observe", "argv": ["/opt/example-test/driver", "inspect"]},
+      "apply": {"kind": "act", "argv": ["/opt/example-test/driver", "apply"]}
+    }
+  }
+}
+```
+
+The driver receives the absolute `AW_ARTIFACT` and the checkout as working directory. Return text or a PNG on stdout and exit nonzero on error. Do not let the worker select executable paths, arguments, display sessions or secrets.
+
+### Disposable OMP trials
+
+From the source checkout, after building the helper:
+
+```sh
+export AW_BINARY="$PWD/scripts/target/release/aw"
+python3 -B tests/omp/journey.py
+python3 -B tests/omp/workers.py
+python3 -B tests/omp/terminal.py
+```
+
+The transport uses the real standalone `omp`, disposable homes and a loopback model. It neither installs the extension globally nor evaluates model judgment. On other harnesses, keep the [same CLI protocol](#portable-cli-for-hosts-and-diagnostics). Use a native plugin or hooks for session context, tool outcomes and UI, or an MCP server exposing typed, role-scoped operations. Never expose raw `flow`, `swarm` or arbitrary shell execution to a child. A host without interception or stop hooks gets tool-assisted planning, not automatic receipt capture or continuation. Use its own concurrency, approval and test facilities; never emulate a grant the host cannot enforce.
 
 ## Pi staging and verification
 
