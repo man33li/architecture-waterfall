@@ -12,8 +12,10 @@ const planning = args[0] === '--planning';
 const upgrade = args[0] === '--upgrade';
 if (planning || upgrade) args.shift();
 if (args.length !== (upgrade ? 2 : 3) || args.some(arg => !arg) || args[0].startsWith('--'))
-  throw Error('usage: node stage.mjs (BASE_RELEASE AW_BINARY | --upgrade DESIGN_RELEASE | --planning ROLES_RELEASE AW_BINARY) NEW_DIRECTORY');
+  throw Error('usage: node stage.mjs (BASE_RELEASE AW_BINARY | --upgrade DESIGN_OR_PLANNING_RELEASE | --planning ROLES_RELEASE AW_BINARY) NEW_DIRECTORY');
 const base = fs.realpathSync(args[0]);
+const refresh = upgrade && fs.existsSync(path.join(base, 'factory/dialogue.mjs'));
+const addRoles = !planning && !refresh;
 const aw = fs.realpathSync(upgrade ? path.join(base, 'bin/aw') : args[1]);
 const target = args.at(-1);
 const dest = path.join(fs.realpathSync(path.dirname(target)), path.basename(target));
@@ -21,6 +23,8 @@ if ([base, source].some(dir => dest === dir || dest.startsWith(dir + path.sep)))
   throw Error('Stage outside the existing release and helper source');
 fs.accessSync(aw, fs.constants.X_OK);
 
+const intro = '# Architecture Waterfall';
+const design = '## Codebase and API design';
 const plan = '## Plan → an actionable route';
 const preview = '### Prototype and preview: decide, then advance';
 const tracking = '## Product tracking in Pi';
@@ -35,35 +39,45 @@ function heading(text, title) {
   if (index < 0 || index !== text.lastIndexOf(line)) throw Error(`Expected exactly one section: ${title}`);
   return index + 1;
 }
-function section(title) {
-  return portable.slice(heading(portable, title)).split(/\n#{2,3} /, 1)[0].trimEnd() + '\n';
+function section(title, text = portable) {
+  return text.slice(heading(text, title)).split(/\n#{2,3} /, 1)[0].trimEnd() + '\n';
 }
-function replaceBlock(text, title, next, replacement) {
+function planBody(text, dir) {
+  return section(plan, text).replaceAll(/scripts\/(PLANNING|FACTORY)\.md/g, (_, name) => path.join(dir, 'aw-source', `${name}.md`));
+}
+function replaceBlock(text, title, next, replacement, expected) {
   const from = heading(text, title), to = heading(text, next);
-  if (from >= to || /\n#{2,3} /.test(text.slice(from, to))) throw Error(`Unexpected base policy after ${title}`);
+  const old = text.slice(from, to);
+  if (from >= to || /\n#{2,3} /.test(old)) throw Error(`Unexpected base policy after ${title}`);
+  if (expected && old.trimEnd() !== expected.trimEnd()) throw Error(`Reconcile local changes to ${title} before upgrading`);
   return text.slice(0, from) + replacement.trimEnd() + '\n\n' + text.slice(to);
 }
 function stagePolicy() {
   const file = path.join(dest, 'SKILL.md');
   let current = fs.readFileSync(file, 'utf8');
-  if (current.includes(tracking) !== (upgrade || planning) || current.includes(roles) !== planning ||
-      current.includes(routing) !== planning || !policy.startsWith(tracking + '\n'))
+  if (current.includes(tracking) !== (upgrade || planning) || current.includes(roles) === addRoles ||
+      current.includes(routing) === addRoles || !policy.startsWith(tracking + '\n'))
     throw Error('Unexpected base policy for this stage mode');
+  const shared = path.join(dest, 'factory/design.md');
+  const prior = refresh && fs.readFileSync(path.join(dest, 'aw-source/portable-skill.md'), 'utf8');
+  if (refresh && fs.readFileSync(shared, 'utf8').trimEnd() !== section(design, prior).trimEnd())
+    throw Error('Reconcile local changes to shared design guidance before upgrading');
+  current = replaceBlock(current, intro, '### Recall only what helps', section(intro), prior && section(intro, prior));
   const split = heading(policy, routing);
-  if (upgrade) {
+  if (upgrade && !refresh) {
     // Design → roles retains the old monitor and binary. Never inject planning tools here.
     current += '\n' + policy.slice(split) + '\n\n' + section(roles);
   } else {
     const end = current.includes(preview) ? preview : '## Build → one integrated candidate';
-    const body = section(plan).replaceAll(/scripts\/(PLANNING|FACTORY)\.md/g, (_, name) => path.join(dest, 'aw-source', `${name}.md`));
-    current = replaceBlock(current, plan, end, body);
+    current = replaceBlock(current, plan, end, planBody(portable, dest), prior && planBody(prior, base));
     if (planning) {
       if (heading(current, roles) < heading(current, routing)) throw Error('Unexpected role table position');
       current = replaceBlock(current, tracking, routing, policy.slice(0, split));
-    } else {
+    } else if (addRoles) {
       current += '\n' + policy + '\n\n' + section(roles);
     }
   }
+  fs.writeFileSync(shared, section(design));
   fs.writeFileSync(file, current);
 }
 
@@ -85,7 +99,6 @@ function buildStanding() {
   }
   fs.mkdirSync(path.join(dest, 'bin'));
   fs.mkdirSync(path.join(dest, 'factory'));
-  fs.writeFileSync(path.join(dest, 'factory/design.md'), section('## Codebase and API design'));
   for (const name of ['coordination','service','witness']) {
     copy(path.join(here, name + '.mjs'), path.join(dest, 'factory', name + '.mjs'));
   }
@@ -121,7 +134,6 @@ try {
     const staged = path.join(dest, 'aw-source');
     copy(source, staged);
     fs.accessSync(path.join(staged, 'PLANNING.md'), fs.constants.R_OK);
-    fs.writeFileSync(path.join(staged, 'portable-skill.md'), portable);
     for (const name of ['monitor','widget','dialogue']) {
       const file = path.join(dest, 'factory', name + '.mjs');
       fs.copyFileSync(path.join(here, name + '.mjs'), file);
@@ -130,7 +142,12 @@ try {
     if (planning) applyPatch('monitor-upgrade.patch');
   }
   stagePolicy();
-  if (!planning) {
+  if (refresh) {
+    for (const item of ['PLANNING.md', 'FACTORY.md', 'pi/stage.mjs'])
+      fs.copyFileSync(path.join(source,item), path.join(dest,'aw-source',item));
+  }
+  if (!upgrade || refresh) fs.writeFileSync(path.join(dest,'aw-source/portable-skill.md'), portable);
+  if (addRoles) {
     applyPatch('specialists.patch');
     copy(path.join(here, 'profiles'), path.join(dest, 'profiles'));
   }

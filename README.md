@@ -97,6 +97,12 @@ For Pi, merge the following keys into the existing `~/.pi/agent/settings.json` *
 
 The Pi overlay sends the nine-role table to main only. Profiles determine actual worker models, effort and tools. `terra` and `sol` remain read-only. Use `workflow-builder` for ordinary work and [workflow-complex-builder](scripts/pi/profiles/workflow-complex-builder.md) for difficult implementation under the **same** grant. The [architectural critic](scripts/pi/profiles/workflow-critic.md) challenges disputed designs without edits or approval authority. No specialist is mandatory. Follow [Pi staging](scripts/FACTORY.md#pi-staging-and-verification) to enable both.
 
+## Efficiency from the first implementation
+
+**Make it work efficiently → make it right → optimize further where measurements justify it.** Start with the simplest solution that fits the workload and bounds memory use. For example, process a large export in batches instead of retaining every row. Check the actual result and failure recovery. If throughput matters, measure equivalent exports before and after tuning, including peak memory so a faster run doesn't hide an unacceptable memory cost.
+
+This applies to main, architects, builders and reviewers. It adds no phase, routine benchmark or approval. A missed resource requirement matters; an unmeasured preference for a different data layout is not a reason to stop delivery.
+
 ## Designing for the next caller
 
 [Codebase and API design](SKILL.md#codebase-and-api-design) starts from how the product is used. For example, if a worker can finish rendering before the display has presented the frame, represent **rendered** and **presented** separately. Let the compositor confirm presentation. Check that a late or failed presentation never reports success. A comment telling every caller to wait is a weaker safeguard.
