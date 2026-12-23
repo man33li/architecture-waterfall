@@ -21,7 +21,7 @@ class Team(Script):
             return text('Received.')
         system = messages(req,'system')
         assert system.count('Efficiency by design.')==1 and 'Main is the orchestrator.' not in system
-        assert not names.intersection({'bash','eval','edit','write','task','aw_remember','aw_progress'}), names
+        assert not names.intersection({'bash','eval','edit','write','task','aw_remember','aw_progress','aw_inspect'}), names
         assert 'owner-only-fact' not in messages(req,'user')
         role = next((role for role in self.children if f'Only-{role}-work' in messages(req,'user')),None)
         assert role, (names, messages(req,'user')[-250:])
@@ -120,6 +120,14 @@ def proposals():
             team.tool(rpc,'write',report['changes'][0])
             assert (h.root/'left').read_text()=='changed-left\n'
             (h.root/'rule').write_text('aggregate revised\n')
+            drift = team.tool(rpc,'eval',{'language':'js','code':"""
+                const r = await tool.aw_inspect({include:['workers','memory']});
+                if (r.hasError) throw Error(r.text);
+                const {workers,memory} = r.details.structuredContent;
+                print(JSON.stringify({drift:workers.filter(w=>w.write.includes('right')).flatMap(w=>w.drift),
+                    stale:memory.stale, private:workers.some(w=>'token' in w || 'reservation' in w)}));
+            """})
+            assert json.loads(drift)=={'drift':['rule'],'stale':['rule'],'private':False}, drift
             stale=json.loads(team.tool(rpc,'aw_handoff',{'name':'Right'}))
             assert 'rule' in stale['drift'] and not (h.root/'right').exists()
             assert not cli(h,'swarm',data={'op':'reservations'})['workers']
@@ -155,6 +163,14 @@ def witness():
         with h.rpc() as rpc:
             state=json.loads(team.tool(rpc,'aw_plan',dict(goal='Save an entry',artifact='book',inputs=[],
                 design='Address book CLI',criteria=['Save and see Ada'],checks=[''])))
+            refused = team.tool(rpc,'eval',{'language':'js','code':"""
+                try {
+                    const r = await tool.task({context:'Manual check',tasks:[{agent:'aw-tester',name:'Nested',
+                        task:'Verify the book',solutionSpace:'One local CLI'}]});
+                    print(r.text);
+                } catch (e) { print(String(e)); }
+            """})
+            assert 'direct native tester' in refused and not cli(h,'status',state['run'])['passed'], refused
             team.add('Witness',tester())
             events=team.launch(rpc,[('Witness','tester')])
             assert 'Witness' in team.seen, response(events,'task')

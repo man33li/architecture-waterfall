@@ -1,5 +1,6 @@
 mod flow;
 mod guide;
+mod inspect;
 mod lint;
 mod store;
 mod swarm;
@@ -11,7 +12,8 @@ use std::{env, fs, process::ExitCode};
 const USAGE: &str = "aw [--root PROJECT] COMMAND
   context [\"term ...\"]                     recent matching notes, checked against source
   context --with-recent \"term ...\"          include recent notes after matches
-  flow | swarm                             one JSON request on stdin, JSON response
+  inspect                                  selected memory, workers, verification, plans (JSON stdin)
+  flow | swarm                             trusted host operations (JSON stdin)
   status RUN | records RUN                 objective status or generated PRD/TRD/ADRs
   plans                                    find open discussions and delivery plans
   remember KEY FACT WHY REVISIT FILE...     replace a decision; 1-8 project-relative files
@@ -36,26 +38,30 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
         [cmd, rest @ ..] if cmd == "lint" => return lint::run(&root, rest),
         [cmd, rest @ ..] if cmd == "context" && rest.len() <= 1 => {
             let query = rest.first().map(String::as_str);
-            println!("{}", guide::context(&root, query, false)?);
+            print_json(&guide::context(&root, query, false)?)?;
         }
         [cmd, mode, query] if cmd == "context" && mode == "--with-recent" => {
-            println!("{}", guide::context(&root, Some(query), true)?);
+            print_json(&guide::context(&root, Some(query), true)?)?;
         }
-        [cmd] if cmd == "flow" || cmd == "swarm" => {
+        [cmd] if matches!(cmd.as_str(), "flow" | "swarm" | "inspect") => {
             const LIMIT: u64 = 128 * 1024;
             let mut input = Vec::new();
             io::stdin().take(LIMIT + 1).read_to_end(&mut input)?;
             if input.len() > LIMIT as usize {
                 return Err("request exceeds 128 KiB".into());
             }
-            let request = serde_json::from_slice(&input)?;
-            let mut db = store::open(&root)?;
-            let result = if cmd == "flow" {
-                flow::run(&root, &mut db, request)?
+            if cmd == "inspect" {
+                print_json(&inspect::read(&root, &input)?)?;
             } else {
-                swarm::run(&root, &mut db, request)?
-            };
-            println!("{result}");
+                let request = serde_json::from_slice(&input)?;
+                let mut db = store::open(&root)?;
+                let result = if cmd == "flow" {
+                    flow::run(&root, &mut db, request)?
+                } else {
+                    swarm::run(&root, &mut db, request)?
+                };
+                println!("{result}");
+            }
         }
         [cmd, id] if cmd == "status" || cmd == "records" => {
             let request = serde_json::json!({"op": cmd, "run": id});
@@ -82,6 +88,15 @@ fn run() -> Result<ExitCode, Box<dyn std::error::Error>> {
         _ => return Err(USAGE.into()),
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn print_json(value: &impl serde::Serialize) -> Result<(), Box<dyn std::error::Error>> {
+    use std::io::Write;
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    serde_json::to_writer(&mut out, value)?;
+    writeln!(out)?;
+    out.flush()?;
+    Ok(())
 }
 
 fn main() -> ExitCode {

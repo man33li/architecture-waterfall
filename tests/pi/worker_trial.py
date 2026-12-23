@@ -277,6 +277,8 @@ def configure(root, port):
               else [BASE, Path(os.environ['AW_BINARY']).resolve(strict=True)])
     if 'AW_ROLES_BASE' in os.environ:
         source = ['--planning', os.environ['AW_ROLES_BASE'], Path(os.environ['AW_BINARY']).resolve(strict=True)]
+    if 'AW_EFFICIENCY_BASE' in os.environ:
+        source = ['--codemode', os.environ['AW_EFFICIENCY_BASE'], Path(os.environ['AW_BINARY']).resolve(strict=True)]
     subprocess.run(['node', STAGE, *source, runtime], env=env, cwd=root, check=True, timeout=20)
     (agent / 'npm/node_modules/pi-subagents').symlink_to(PACKAGE, target_is_directory=True)
     for name, module in [('aw', runtime / 'extension.mjs'), ('subagents', PACKAGE / 'bundle/index.js')]:

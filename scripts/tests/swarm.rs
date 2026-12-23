@@ -99,6 +99,45 @@ fn status(root: &Path, run: &str) -> Value {
 }
 
 #[test]
+fn inspection_can_neither_mutate_claims_nor_disclose_reservations() {
+    let home = tempdir().unwrap();
+    let root = project(home.path(), "app");
+    let inspect = |request: Value| {
+        let mut child = start(&root, "inspect");
+        serde_json::to_writer(child.stdin.take().unwrap(), &request).unwrap();
+        child.wait_with_output().unwrap()
+    };
+    let owner = call(&root, acquire("one", "builder", &["api"], &["model"]));
+    call(&root, acquire("two", "reviewer", &["api"], &[]));
+    fs::write(root.join("api"), "new source").unwrap();
+    for request in [
+        json!({"include":[]}),
+        json!({"include":["workers","workers"]}),
+        json!({"include":["plans"],"query":"rate"}),
+        json!({"include":["workers"],"op":"release","session":"one","token":owner["token"]}),
+        json!({"include":["verification"],"op":"check","run":"one","passed":true}),
+    ] {
+        let out = inspect(request);
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+        assert!(!String::from_utf8_lossy(&out.stderr).contains(owner["token"].as_str().unwrap()));
+    }
+    let view = success(inspect(
+        json!({"include":["workers","verification"],"session":"one"}),
+    ));
+    assert_eq!(
+        view,
+        json!({"verification":null,"workers":[{"worker":"builder",
+        "read":["api"],"write":["model"],"uses":[],"defines":[],"drift":["api"]}]})
+    );
+    assert_eq!(status(&root, "one")[0]["reservation"], owner["reservation"]);
+    assert_eq!(
+        success(inspect(json!({"include":["workers"]}))),
+        json!({"workers":null})
+    );
+}
+
+#[test]
 fn separate_processes_share_reads_but_only_one_project_writer_can_win() {
     let home = tempdir().unwrap();
     let root = project(home.path(), "first");

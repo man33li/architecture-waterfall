@@ -15,15 +15,25 @@ const roles = {
   'extension.mjs': '4980051c9cd59cca3d6e64f2c5531ceee6778b97a854bbb9854dd34b33b66298',
 };
 
-export function checkRoles(root) {
-  for (const [file, expected] of Object.entries(roles)) {
+const efficiency = {
+  ...roles,
+  'factory/monitor.mjs': '43d766eb4b313579378cd2918bf4faae05bd8716d32f75d82fbf597f0bd4d4b3',
+  'factory/widget.mjs': '57ca42f37cb50a420c2561e729fe35e52504adce55dfabe3d4fdd36486f33843',
+  'factory/dialogue.mjs': 'b7d6999d6b3fb6748c74e2b0ad1f06e2c66f8e3e105d23ec42720452f4e7c2de',
+  'child-policy.mjs': '96b07ddc4a29a1af2213edd53ac90c2d8d860cec57c36ade4d0c75b682793f22',
+  'memory.mjs': '7b85963c4df89d04bc926795a54283064764d7c31356fa206dccbf0e9c1ad6f2',
+};
+
+export function checkRoles(root, codemode) {
+  for (const [file, expected] of Object.entries(codemode ? efficiency : roles)) {
     const bytes = fs.readFileSync(path.join(root, file));
     if (createHash('sha256').update(bytes).digest('hex') !== expected)
-      throw Error(`Unsupported roles release: review ${file} before upgrading`);
+      throw Error(`Unsupported ${codemode ? 'efficiency' : 'roles'} release: review ${file} before upgrading`);
   }
   for (const name of ['workflow-critic', 'workflow-complex-builder'])
     fs.accessSync(path.join(root, 'profiles', `${name}.md`), fs.constants.R_OK);
-  if (fs.existsSync(path.join(root, 'factory/dialogue.mjs'))) throw Error('Release already has a dialogue adapter');
+  if (!codemode && fs.existsSync(path.join(root, 'factory/dialogue.mjs'))) throw Error('Release already has a dialogue adapter');
+  if (fs.existsSync(path.join(root, 'factory/capabilities.mjs'))) throw Error('Release already has a capability adapter');
 
   // The bridge is generated per managed installation. Never rebind it to another SDK.
   const install = process.env.PI_MANAGED_INSTALL_ROOT || path.join(os.userInfo().homedir, '.pi/agent/install');

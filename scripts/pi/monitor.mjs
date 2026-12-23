@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { request, clean } from './service.mjs';
+import { inputSchema, outputSchema, inspectArgs, inspectDescription } from './capabilities.mjs';
 import { holdInline, rejectSecrets, rejectedLaunch, releaseRetired, sweep } from './coordination.mjs';
 import { lines, summary } from './widget.mjs';
 import { reference } from '../memory.mjs';
@@ -151,6 +152,28 @@ export function registerFactory(pi) {
     } catch { unavailable(ctx); }
   });
 
+  // Only this read projection crosses Pi's nested tool boundary. Capture child
+  // status at registration: foreground workers restore the parent environment.
+  if (process.env.PI_SUBAGENT_CHILD !== '1') pi.registerTool({
+    name:'aw_inspect', label:'Inspect Waterfall', description:inspectDescription,
+    parameters:inputSchema, outputSchema, exposure:'direct', annotations:{readOnlyHint:true},
+    // Pi normally coerces arguments before validation. Reject malformed input
+    // before coercion and validate the final arguments after tool_call hooks.
+    prepareArguments:inspectArgs,
+    async execute(_id, args, signal, _update, ctx) {
+      signal?.throwIfAborted();
+      if (!trusted(ctx)) return result('Trusted project required', true);
+      try {
+        const input = inspectArgs(args);
+        rejectSecrets(input);
+        const data = request(root, 'inspect', {...input, run:run ?? null, session:session(ctx)});
+        rejectSecrets(data); // Other trusted clients can write to this project store.
+        return {...result(JSON.stringify(data)), structuredContent:data};
+      } catch {
+        return result('Waterfall inspection unavailable or input rejected. Do not infer proof.', true);
+      }
+    },
+  });
   function tool(name, description, parameters, operation) {
     pi.registerTool({ name, label: name, description, parameters, exposure: 'model-only', executionMode: 'sequential',
       async execute(_id, args, signal, _update, ctx) {
@@ -246,6 +269,10 @@ export function registerFactory(pi) {
 
   // Never execute model-supplied checks here. Observe the normal, authorized Bash pipeline.
   pi.on('tool_call', (event, ctx) => {
+    if (event.parentToolCallId !== undefined && event.toolName !== 'aw_inspect' &&
+        (event.toolName.startsWith('aw_') || event.toolName.startsWith('builder_') ||
+         ['prepare_builder_lane','subagent','subagent_stop','subagents_enable'].includes(event.toolName)))
+      return {block:true, reason:'Use a direct host call for Waterfall changes, grants and worker control.'};
     if (!trusted(ctx)) return;
     if (['write','edit'].includes(event.toolName) && typeof event.input.path === 'string') {
       const file = path.relative(root, path.resolve(root, event.input.path));
@@ -258,7 +285,7 @@ export function registerFactory(pi) {
         return { block:true, reason:`Waterfall cannot confirm exclusive access to ${clean(file)}: ${clean(e.message)}. Continue disjoint work.` };
       }
     }
-    if (!run || event.toolName !== 'bash' || !view?.revision || event.parentToolCallId) return;
+    if (!run || event.toolName !== 'bash' || !view?.revision || event.parentToolCallId !== undefined) return;
     const cmd = event.input.command;
     try {
       refresh(ctx, { checkRetirement:true });
@@ -275,6 +302,10 @@ export function registerFactory(pi) {
   pi.on('tool_result', (event, ctx) => {
     finish(event.toolCallId);
     if (!trusted(ctx)) return;
+    if (event.parentToolCallId !== undefined) {
+      if (['write','edit','bash'].includes(event.toolName)) safeRefresh(ctx);
+      return;
+    }
     if (event.toolName === 'subagent' && event.isError) rejectedLaunch(root, session(ctx), event);
     if (event.toolName === 'builder_handoff' && !event.isError && event.details?.changed?.length &&
         !seenHandoffs.has(event.input.id)) {

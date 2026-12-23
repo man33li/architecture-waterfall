@@ -113,6 +113,18 @@ The transport uses the real standalone `omp`, disposable homes and a loopback mo
 
 ## Pi staging and verification
 
+For the **Code Mode update** to a compatible Pi 1.11.0 efficiency release, resolve the current loader's release directory as `ACTIVE_RELEASE`. From this source checkout, set `DEST` to a fresh private sibling path outside discovery. Use the existing profile, not a second workflow. Build, stage and exercise against disposable state:
+
+```sh
+cargo build --locked --release --manifest-path scripts/Cargo.toml
+export AW_BINARY="$PWD/scripts/target/release/aw" AW_EFFICIENCY_BASE="$ACTIVE_RELEASE"
+node scripts/pi/stage.mjs --codemode "$ACTIVE_RELEASE" "$AW_BINARY" "$DEST"
+python3 -B tests/pi/codemode_trial.py
+node tests/pi/boundaries.mjs
+```
+
+`--codemode` checks the previous host and replaces the monitor and helper together. It does not modify the active loader. Use the cutover and rollback precautions below. Enable Pi Code Mode with `pi --tools +codemode --resume`. Keep the ordinary tool declarations available for direct verification; Code Mode alone is insufficient for native proof. Use `--upgrade` only for the older guidance/role changes below, not this capability update.
+
 For a **planning-enabled release**, use `node scripts/pi/stage.mjs --upgrade "$ACTIVE_RELEASE" "$DEST"` from the new source to refresh the workflow and shared design guidance. Use an unused sibling directory. This reuses the installed Rust helper, host hooks, role profiles and permissions. It checks the generated guidance against the previous portable copy and points the new Plan at the staged guides. If you customized those sections, reconcile them on a private copy rather than forcing the upgrade. This command stages a candidate only.
 
 For a compatible **nine-role release on Pi 1.11.0**, rebuild the helper and use `node scripts/pi/stage.mjs --planning "$ACTIVE_RELEASE" "$AW_BINARY" "$DEST"` instead of the standing-base command below. Choose an unused sibling directory. Set `AW_ROLES_BASE="$ACTIVE_RELEASE"` in the test environment to exercise this upgrade. It retains deployed path resolution, writer cleanup, contract stamps, the preview policy and role routing. A different base or incompatible helper requires reconciliation on a private copy, not a forced patch. No profile changes are needed for this upgrade.

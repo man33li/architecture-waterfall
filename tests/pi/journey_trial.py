@@ -49,7 +49,10 @@ def journey(project):
     """Yield one model response at a time; advance only on Pi's next request."""
     messages = yield
     assert any(m['role'] == 'user' and PROMPT in text(m) for m in messages), messages[-1]
-    yield 'aw_plan', PLAN
+    planned = json.loads((yield 'aw_plan', PLAN))
+    # Pi's native codemode tool is inactive in this session.
+    inspection = json.loads((yield 'aw_inspect', {'include': ['verification']}))
+    assert set(inspection) == {'verification'} and inspection['verification']['run'] == planned['run'], inspection
     yield 'write', {'path': 'greet.sh', 'content': SOURCE}
     result = yield 'bash', {'command': SYNTAX}
     assert 'syntax-ok' in result and not (project / 'greet').exists(), result
@@ -159,7 +162,7 @@ def delivery(enter, expect, _press):
     expect('PRD', PLAN['goal'], 'TRD', PLAN['design'], 'ADR', PLAN['decisions'][0]['decision'])
 
 
-def run(root, server, script=journey, scenario=delivery):
+def configure(root, server, *, efficiency_base=None):
     home, runtime, project = root / 'home', root / 'runtime', root / 'project'
     agent = home / '.pi/agent'
     (agent / 'extensions').mkdir(parents=True)
@@ -169,6 +172,9 @@ def run(root, server, script=journey, scenario=delivery):
                PI_WORKFLOW_LANES=str(root / 'lanes'), PI_OFFLINE='1', JITI_FS_CACHE='false')
     binary = Path(os.environ['AW_BINARY']).resolve(strict=True)
     source = ['--planning', os.environ['AW_ROLES_BASE']] if 'AW_ROLES_BASE' in os.environ else [BASE]
+    efficiency_base = efficiency_base or os.environ.get('AW_EFFICIENCY_BASE')
+    if efficiency_base:
+        source = ['--codemode', efficiency_base]
     subprocess.run(['node', STAGE, *source, binary, runtime], env=env, cwd=root, check=True, timeout=15)
     entry = json.dumps(str(runtime / 'extension.mjs'))
     (agent / 'extensions/workflow.js').write_text(f'export {{ default }} from {entry};\n')
@@ -180,10 +186,12 @@ def run(root, server, script=journey, scenario=delivery):
         'api': 'openai-completions', 'apiKey': 'local-only', 'models': [{'id': 'fixture'}],
         'baseUrl': f'http://127.0.0.1:{server.server_port}/v1',
     }}}))
-    server.script = script(project)
-    next(server.script)
     args = [PI, '--agent-dir', agent, '--offline', '--no-mcp', '--no-context-files', '--no-skills',
             '--approve', '--provider', 'fixture', '--model', 'fixture', '--thinking', 'off']
+    return args, project, env
+
+
+def session(args, project, env, server, scenario):
     master, slave = pty.openpty()
     try:
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 64, 160, 0, 0))
@@ -200,6 +208,13 @@ def run(root, server, script=journey, scenario=delivery):
     finally:
         os.close(slave)
         os.close(master)
+
+
+def run(root, server, script=journey, scenario=delivery):
+    args, project, env = configure(root, server)
+    server.script = script(project)
+    next(server.script)
+    session(args, project, env, server, scenario)
     output = subprocess.check_output(['./greet', 'Lin'], cwd=project, env=env, timeout=3)
     assert output == b'Hello Lin\n', output
     if scenario is delivery:

@@ -43,6 +43,38 @@ Start with a normal request. In another trusted checkout, `/aw-enable` registers
 
 To update, stage a fresh directory, review its project grants, test it and point the same extension entry at it. Preserve the previous directory until its sessions and workers finish. To roll back, restore that entry and start a fresh session. Never load both releases together.
 
+### Resume on OMP or Pi (first tier)
+
+**OMP:** stage once as above. Supply more absolute project roots after the first to enroll them in the same build, or use `/aw-enable` in each new trusted checkout. Keep the runtime outside every enrolled project. Close the old session process before reopening its saved conversation. From the original checkout with the same profile:
+
+```sh
+omp --extension "$AW_PACKAGE" --resume                  # picker
+# Or: omp --extension "$AW_PACKAGE" --resume "$SESSION_ID"
+```
+
+If the profile already loads this release omit `--extension`; if it loads a previous release, replace that entry rather than stacking versions. The new package does not inherit the previous package's delegation grants. `/aw-status` reads the current run; it is normal to see Idle in a conversation that predates Waterfall. Continue the request in that conversation, not `/aw-build` (which deliberately starts fresh). Reopen an older run only for the same goal.
+
+**Pi:** this is an overlay for a compatible existing install. Follow [Pi staging](scripts/FACTORY.md#pi-staging-and-verification), keeping exactly one loader. Once the new release is selected, run `pi --tools +codemode --resume` from the project, `--continue` for its latest session or `--session "$SESSION_ID"` for a specific one. This does not convert OMP transcripts into Pi transcripts or vice versa.
+
+Both native integrations expose [one typed inspection tool](scripts/USAGE.md#code-mode-and-inspection). Use native Code Mode for related reads, filtering and joins; a single lookup can call `aw_inspect` directly. Approval, worker control and proof remain with the native host. Neither integration requires an MCP server or npm dependencies from `bridge/`.
+
+### Other harnesses: scoped MCP and Code Mode
+
+For a client without the native integration, use the portable skill and optionally the local **stdio** bridge. From a separate trusted source checkout with Node 22.19+ and a built helper, print a configuration fragment without modifying the host:
+
+```sh
+npm ci --prefix bridge --omit=dev --ignore-scripts
+node bridge/server.mjs --binary "$PWD/scripts/target/release/aw" --project "$PROJECT" --print prime-agent
+```
+
+Use `--print claude`, `--print opencode` or `--print codex` for the corresponding client format. Omitting `--print` starts the server. Add `--code` to offer `aw_code` to hosts lacking their own programmatic tool calls. Optionally bind `--run PRODUCT_ID` for current verification and `--session WORKER_SESSION_ID` for that session's claims; otherwise these views return `null`, not a fabricated empty success. The operator supplies the IDs, not the script. `[plans]` lists recent open goals without switching.
+
+- **Prime Agent**: merge the printed `mcpServers.waterfall` entry into `settings.json` in a **dedicated project profile**. Keep that profile and its daemon separate from other projects. With that profile, use `prime-agent --skill /absolute/path/to/architecture-waterfall --resume`. In its Python REPL use `await mcp.list_tools("waterfall")`, then `view = await mcp.call_tool("waterfall", "aw_inspect", {"include":["plans","memory"]})`. Filter `view` in Python rather than printing every note. This is a [Prime MCP connection](https://github.com/PrimeIntellect-ai/prime-agent/blob/main/prime-agent-runtime/src/rlm/mcp.py), not Pi's session hooks.
+- **[Claude Code](https://code.claude.com/docs/en/mcp)**: use the JSON with `--mcp-config` in this project. **[OpenCode](https://opencode.ai/docs/mcp-servers/)**: merge `mcp.servers.waterfall` into the applicable `opencode.jsonc`. **[Codex](https://developers.openai.com/codex/mcp/)**: use the TOML section in the trusted project's `.codex/config.toml`.
+- **[Harness²](https://github.com/google-research/harness2/tree/6868817518876de8fd170c6a8354daca273b6191)**: this is a framework for evaluating harness candidates, not another interactive CLI session. With that upstream checkout installed or on `PYTHONPATH` (Python 3.12–3.13), run `python3 secondary/harness2/export.py --bench wb --subset code --substrate oc "$SCRATCH/candidate"`; use `cx` and a fresh destination for Codex. Pass the resulting directory as `harness_dir` to the matching benchmark adapter's `execute`. The candidate adds portable guidance to the benchmark base, **not** an executable, an MCP grant or access to project state. Isolate probe workloads separately.
+
+Use a project-specific profile, never expose this server globally or to untrusted workers. The server always addresses the operator-selected root regardless of where its client runs. Keep that directory, the bridge, the helper and the account trusted. Ensure the same `HOME` and, when set, `XDG_STATE_HOME` reach the helper. Without native lifecycle hooks these clients get inspection, not automatic approval, evidence capture or continuation.
+
 ### Claude Code
 
 ```sh
@@ -73,6 +105,8 @@ Start a fresh session in the target project with skill discovery enabled. Choose
 | Pi | Run `/skill:architecture-waterfall` followed by the request. |
 | Codex | Select the skill with `$architecture-waterfall` and add the request. See [Codex skills](https://developers.openai.com/codex/skills/). |
 | Claude Code | Run `/architecture-waterfall` followed by the request. |
+| Prime Agent | Use `prime-agent --skill /absolute/path/to/architecture-waterfall` and ask for the skill. |
+| Harness² | Export a disposable candidate as above; do not point probes at an operator profile. |
 
 Example request:
 

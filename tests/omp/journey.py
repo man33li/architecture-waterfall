@@ -101,12 +101,72 @@ def delivery():
         other.mkdir()
         with h.rpc(root=other) as rpc:
             script.prompt(rpc,'Show any previous goal',text('No active objective.'))
-            assert 'aw_plan' not in tools(h.requests[-1]) and plan['goal'] not in messages(h.requests[-1],'user')
+            assert not {'aw_plan','aw_inspect'} & tools(h.requests[-1]) and plan['goal'] not in messages(h.requests[-1],'user')
         (h.package/'bin/aw').rename(h.package/'bin/missing')
         with h.rpc() as rpc:
             script.tool(rpc,'write',{'path':'independent','content':'Ready'})
             assert (h.root/'independent').read_text()=='Ready'
     print('OMP: clear edit, lint preview, memo freshness, one-prompt continuation, artifact checks, resume, invalidation, project isolation and missing helper passed.')
+
+
+def codemode():
+    script = Script()
+    with Host(script) as h:
+        artifact = h.root/'report'
+        artifact.write_text('Ready v1\n')
+        note = dict(key='format',fact='Billing report uses columns',why='Finance',revisit='Format changes',files=['report'])
+        check = "grep '^Ready' report"
+        plan = dict(goal='Deliver report',artifact='report',inputs=[],design='Generate one file',
+                    criteria=['Report is ready','Opens in client'],checks=[check,''])
+        h.env.update(PI_JS='0',PI_PY='0')
+        with h.rpc() as rpc:
+            script.tool(rpc,'aw_remember',note)
+            events = script.prompt(rpc,'Deliver report',call('aw_plan',plan),call('bash',{'command':check}),text('Manual check remains.'))
+            run = json.loads(response(events,'aw_plan'))['run']
+            snapshot = json.loads(script.tool(rpc,'aw_inspect',{'include':['memory','verification'],'query':'billing'}))
+            assert 'eval' not in tools(h.requests[-1])
+            assert set(snapshot)=={'memory','verification'} and snapshot['memory']['notes']==[note], snapshot
+            assert snapshot['verification']['passed']==[0] and check not in json.dumps(snapshot), snapshot
+            session = rpc.session
+
+        # Resume in a new OMP process, not a retained JS kernel. The check would
+        # still pass, but the old receipt and source-bound decision are stale.
+        h.env.update(PI_JS='1')
+        artifact.write_text('Ready v2\n')
+        with h.rpc(session=session) as rpc:
+            projection = script.tool(rpc,'eval',{'language':'js','code':"""
+                const r = await tool.aw_inspect({include:['memory','plans','verification']});
+                if (r.hasError) throw Error(r.text);
+                const {memory,plans,verification:v} = r.details.structuredContent;
+                print(JSON.stringify({run:v.run, listed:plans.some(p=>p.run===v.run), passed:v.passed,
+                    next:v.remaining.filter(c=>!c.manual).map(c=>c.outcome),
+                    stale:memory.stale, current:memory.notes.map(n=>n.key)}));
+            """})
+            assert json.loads(projection)==dict(run=run,listed=True,passed=[],next=['Report is ready'],
+                                               stale=['format'],current=[]), projection
+            denied = script.tool(rpc,'eval',{'language':'js','code':"""
+                async function attempt(call) {
+                    try {
+                        const result = await call;
+                        return result.hasError ? result.text : 'accepted';
+                    } catch (e) { return String(e); }
+                }
+                const forget = await attempt(tool.aw_forget({key:'format'}));
+                const candidate = await attempt(tool.aw_progress({op:'candidate'}));
+                const spoof = await attempt(tool.aw_inspect({include:['verification'],run:'other',session:'other'}));
+                const duplicate = await attempt(tool.aw_inspect({include:['memory','memory']}));
+                const nested = await tool.bash({command:"grep '^Ready' report"});
+                print(JSON.stringify({forget,candidate,spoof,duplicate,output:nested.text}));
+            """})
+            denied = json.loads(denied)
+            assert all('direct native' in denied[k] for k in ('forget','candidate')), denied
+            assert all(denied[k]!='accepted' for k in ('spoof','duplicate')), denied
+            assert 'Ready v2' in denied['output'] and cli(h,'context')['stale']==['format'], denied
+            state = cli(h,'status',run)
+            assert not state['passed'] and not state.get('candidate'), state
+            script.tool(rpc,'bash',{'command':check})
+            assert cli(h,'status',run)['passed']==[0]
+    print('OMP: direct reads without eval, resumed JS filtering, stale sources, rejected overrides and native-only proof passed.')
 
 
 def planning():
@@ -189,8 +249,9 @@ def activation():
         other.mkdir()
         with h.rpc(root=other) as rpc:
             script.prompt(rpc,'Before activation',text('Not active.'))
-            assert 'aw_plan' not in tools(h.requests[-1])
+            assert not {'aw_plan','aw_inspect'} & tools(h.requests[-1])
             rpc.prompt('/aw-enable')
+            assert json.loads(script.tool(rpc,'aw_inspect',{'include':['verification']}))=={'verification':None}
             grant_args = {'read':['rules'],'write':['src/'],'create':[]}
             assert 'declined' in script.tool(rpc,'aw_delegate',grant_args,error=True)
             lane = {'lanes':[{'name':'Candidate','write':['src/code']}]}
@@ -205,5 +266,6 @@ def activation():
 
 if __name__=='__main__':
     delivery()
+    codemode()
     planning()
     activation()

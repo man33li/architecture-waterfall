@@ -14,7 +14,8 @@ const project = path.join(tmp,'project'), runtime = path.join(tmp,'runtime');
 const app = path.join(runtime,'bin/aw');
 try {
   fs.mkdirSync(project);
-  const source = process.env.AW_ROLES_BASE ? ['--planning',process.env.AW_ROLES_BASE] :
+  const source = process.env.AW_EFFICIENCY_BASE ? ['--codemode',process.env.AW_EFFICIENCY_BASE] :
+    process.env.AW_ROLES_BASE ? ['--planning',process.env.AW_ROLES_BASE] :
     [`${home}/.local/share/pi-architecture-waterfall/releases/standing-delegation-v1`];
   execFileSync(process.execPath,[stage,...source,process.env.AW_BINARY,runtime]);
   Object.assign(process.env,{HOME:tmp,PI_CODING_AGENT_DIR:tmp+'/agent',PI_WORKFLOW_LANES:tmp+'/lanes',XDG_STATE_HOME:tmp+'/state',JITI_FS_CACHE:'false',PI_OFFLINE:'1'});
@@ -27,7 +28,8 @@ try {
   const runner = new ExtensionRunner(loaded.extensions,loaded.runtime,project,sm,{});
   const errors = [];
   runner.onError(e=>errors.push(e));
-  runner.bindCore({appendEntry:(name,data)=>sm.appendCustomEntry(name,data)}, {isProjectTrusted:()=>true, getSignal:()=>undefined, getModel:()=>undefined, isIdle:()=>true, hasPendingMessages:()=>false, getContextUsage:()=>undefined});
+  let trusted = true;
+  runner.bindCore({appendEntry:(name,data)=>sm.appendCustomEntry(name,data)}, {isProjectTrusted:()=>trusted, getSignal:()=>undefined, getModel:()=>undefined, isIdle:()=>true, hasPendingMessages:()=>false, getContextUsage:()=>undefined});
   runner.setUIContext(undefined,'print');
   await runner.emit({type:'session_start',reason:'startup'});
   let i=0;
@@ -57,6 +59,23 @@ try {
 
   const plan={goal:'Save yes',artifact:'a',inputs:[],design:'Single file',criteria:['Value is yes'],checks:['grep -qx yes a']};
   const first = await call('aw_plan',plan);
+  trusted = false;
+  const refused = await runner.getToolDefinition('aw_inspect').execute('untrusted', {include:['verification']},
+    undefined, undefined, runner.createToolContext('untrusted'));
+  assert.ok(refused.isError && !refused.structuredContent);
+  assert.ok(!refused.content[0].text.includes(first.run));
+  trusted = true;
+  for (const name of ['aw_plan','aw_remember','builder_policy','prepare_builder_lane','subagent_stop']) {
+    const nested = {...pre(name, {}), parentToolCallId:'script'};
+    assert.ok((await runner.emitToolCall(nested))?.block, name);
+  }
+  assert.deepEqual((await call('aw_inspect',{include:['verification']})).verification.passed,[]);
+  execFileSync(app,['remember','external','password=not-a-real-credential','Local CLI','After testing','a'],{cwd:project});
+  const unsafe = await runner.getToolDefinition('aw_inspect').execute('external', {include:['memory']},
+    undefined, undefined, runner.createToolContext('external'));
+  assert.ok(unsafe.isError && !unsafe.structuredContent);
+  assert.ok(!unsafe.content[0].text.includes('not-a-real-credential'));
+  execFileSync(app,['forget','external'],{cwd:project});
   assert.ok(!(await settle('completed',[{role:'user',content:'new request'}])).continue);
   assert.ok(!(await settle('aborted')).continue);
   await runner.emit({type:'agent_settled',aborted:true});

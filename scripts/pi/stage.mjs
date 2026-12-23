@@ -8,14 +8,15 @@ import { checkRoles } from './planning-upgrade.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const source = path.dirname(here);
 const args = process.argv.slice(2);
-const planning = args[0] === '--planning';
+const codemode = args[0] === '--codemode';
+const migrate = codemode || args[0] === '--planning';
 const upgrade = args[0] === '--upgrade';
-if (planning || upgrade) args.shift();
+if (migrate || upgrade) args.shift();
 if (args.length !== (upgrade ? 2 : 3) || args.some(arg => !arg) || args[0].startsWith('--'))
-  throw Error('usage: node stage.mjs (BASE_RELEASE AW_BINARY | --upgrade DESIGN_OR_PLANNING_RELEASE | --planning ROLES_RELEASE AW_BINARY) NEW_DIRECTORY');
+  throw Error('usage: node stage.mjs (BASE_RELEASE AW_BINARY | --upgrade DESIGN_OR_PLANNING_RELEASE | --planning ROLES_RELEASE AW_BINARY | --codemode EFFICIENCY_RELEASE AW_BINARY) NEW_DIRECTORY');
 const base = fs.realpathSync(args[0]);
 const refresh = upgrade && fs.existsSync(path.join(base, 'factory/dialogue.mjs'));
-const addRoles = !planning && !refresh;
+const addRoles = !migrate && !refresh;
 const aw = fs.realpathSync(upgrade ? path.join(base, 'bin/aw') : args[1]);
 const target = args.at(-1);
 const dest = path.join(fs.realpathSync(path.dirname(target)), path.basename(target));
@@ -55,12 +56,12 @@ function replaceBlock(text, title, next, replacement, expected) {
 function stagePolicy() {
   const file = path.join(dest, 'SKILL.md');
   let current = fs.readFileSync(file, 'utf8');
-  if (current.includes(tracking) !== (upgrade || planning) || current.includes(roles) === addRoles ||
+  if (current.includes(tracking) !== (upgrade || migrate) || current.includes(roles) === addRoles ||
       current.includes(routing) === addRoles || !policy.startsWith(tracking + '\n'))
     throw Error('Unexpected base policy for this stage mode');
   const shared = path.join(dest, 'factory/design.md');
-  const prior = refresh && fs.readFileSync(path.join(dest, 'aw-source/portable-skill.md'), 'utf8');
-  if (refresh && fs.readFileSync(shared, 'utf8').trimEnd() !== section(design, prior).trimEnd())
+  const prior = (refresh || codemode) && fs.readFileSync(path.join(base, 'aw-source/portable-skill.md'), 'utf8');
+  if (prior && fs.readFileSync(shared, 'utf8').trimEnd() !== section(design, prior).trimEnd())
     throw Error('Reconcile local changes to shared design guidance before upgrading');
   current = replaceBlock(current, intro, '### Recall only what helps', section(intro), prior && section(intro, prior));
   const split = heading(policy, routing);
@@ -70,9 +71,11 @@ function stagePolicy() {
   } else {
     const end = current.includes(preview) ? preview : '## Build → one integrated candidate';
     current = replaceBlock(current, plan, end, planBody(portable, dest), prior && planBody(prior, base));
-    if (planning) {
+    if (migrate) {
       if (heading(current, roles) < heading(current, routing)) throw Error('Unexpected role table position');
-      current = replaceBlock(current, tracking, routing, policy.slice(0, split));
+      const previous = codemode && fs.readFileSync(path.join(base, 'aw-source/pi/policy.md'), 'utf8');
+      current = replaceBlock(current, tracking, routing, policy.slice(0, split),
+        previous && previous.slice(0, heading(previous, routing)));
     } else if (addRoles) {
       current += '\n' + policy + '\n\n' + section(roles);
     }
@@ -83,8 +86,8 @@ function stagePolicy() {
 
 function copy(from, to) {
   fs.cpSync(from, to, { recursive:true, force:false, errorOnExist:true, filter:file => {
-    if (file !== from && ['target', '__pycache__'].includes(path.basename(file))) return false;
-    if (planning && ['aw-source', 'bin/aw', 'verification'].includes(path.relative(base, file))) return false;
+    if (file !== from && ['.git', 'node_modules', 'target', '__pycache__'].includes(path.basename(file))) return false;
+    if (migrate && ['aw-source', 'bin/aw', 'verification'].includes(path.relative(base, file))) return false;
     if (fs.lstatSync(file).isSymbolicLink()) throw Error(`Cannot stage a symlink: ${file}`);
     return true;
   } });
@@ -115,6 +118,8 @@ function installHelper() {
   const request = (command, input) => JSON.parse(execFileSync(binary, [command], {
     cwd, input:JSON.stringify(input), encoding:'utf8', timeout:5000, env:{HOME:cwd, XDG_STATE_HOME:cwd},
   }));
+  const snapshot = request('inspect', {include:['verification']});
+  if (snapshot.verification !== null) throw Error('Rebuild aw with read-only inspection support');
   const stamp = request('swarm', {op:'contract_stamp', files:['demo:input']});
   const view = request('flow', {run:'stage', op:'discuss', topic:'Stage the demo', expectedRevision:0,
     questions:[{id:'scope', question:'Which audience?', why:'Affects UI'}]});
@@ -126,20 +131,21 @@ function installHelper() {
 process.umask(0o077);
 fs.mkdirSync(dest, {mode:0o700});
 try {
-  if (upgrade || planning) copy(base, dest);
+  if (upgrade || migrate) copy(base, dest);
   else buildStanding();
-  if (planning) checkRoles(dest);
+  if (migrate) checkRoles(dest, codemode);
   if (!upgrade) {
     installHelper();
     const staged = path.join(dest, 'aw-source');
     copy(source, staged);
     fs.accessSync(path.join(staged, 'PLANNING.md'), fs.constants.R_OK);
+    copy(path.join(staged, 'capabilities.mjs'), path.join(dest, 'factory/capabilities.mjs'));
     for (const name of ['monitor','widget','dialogue']) {
       const file = path.join(dest, 'factory', name + '.mjs');
       fs.copyFileSync(path.join(here, name + '.mjs'), file);
       fs.chmodSync(file, 0o600);
     }
-    if (planning) applyPatch('monitor-upgrade.patch');
+    if (migrate) applyPatch('monitor-upgrade.patch');
   }
   stagePolicy();
   if (refresh) {

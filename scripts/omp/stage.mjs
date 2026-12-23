@@ -72,6 +72,7 @@ if (mode === '--project' || mode === '--remove') {
     for (const project of projects) saveProject(dest, project, {});
     for (const name of ['package.json','index.js','service.mjs','memory.mjs','roles.mjs','evidence.mjs','planning.mjs',
       'coordination.mjs','workspace.mjs','tester.mjs']) fs.copyFileSync(path.join(home,name),path.join(dest,name));
+    fs.copyFileSync(path.join(home,'../capabilities.mjs'),path.join(dest,'capabilities.mjs'));
     // Pure presentation functions, shared with Pi. No Pi host, loaders or dependencies.
     fs.copyFileSync(path.join(home,'../pi/widget.mjs'),path.join(dest,'widget.mjs'));
     fs.copyFileSync(path.join(src,'SKILL.md'),path.join(dest,'SKILL.md'));
@@ -85,7 +86,8 @@ if (mode === '--project' || mode === '--remove') {
     const check = (service,data) => JSON.parse(execFileSync(aw,[service],{input:JSON.stringify(data),cwd:probe,
       env:{HOME:probe,XDG_STATE_HOME:probe},encoding:'utf8',timeout:5000}));
     if (check('flow',{op:'discuss',run:'probe',topic:'A new project',expectedRevision:0}).phase !== 'Plan' ||
-        check('swarm',{op:'contract_stamp',files:['api']}).contractStamp !== null) throw Error('Use a current aw binary');
+        check('swarm',{op:'contract_stamp',files:['api']}).contractStamp !== null ||
+        check('inspect',{include:['verification']}).verification !== null) throw Error('Use a current aw binary');
     fs.rmSync(probe,{recursive:true});
     console.log(dest);
   } catch (e) { fs.rmSync(dest,{recursive:true,force:true}); throw e; }

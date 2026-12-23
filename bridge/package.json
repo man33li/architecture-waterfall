@@ -1,0 +1,19 @@
+{
+  "name": "architecture-waterfall-bridge",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "test": "node --test test.mjs",
+    "typecheck": "tsc --strict --noEmit --target es2022 --module nodenext types.mts"
+  },
+  "dependencies": {
+    "@earendil-works/pi-codemode": "1.11.0",
+    "@modelcontextprotocol/sdk": "1.32.3"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
+  }
+}

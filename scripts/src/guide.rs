@@ -184,18 +184,18 @@ fn literal_terms(text: &str) -> Result<String> {
 }
 
 #[derive(Default, Serialize)]
-struct Context {
+pub(crate) struct Context {
     notes: Vec<Note>,
     stale: Vec<String>,
     truncated: bool,
 }
 
-pub(crate) fn context(root: &Path, query: Option<&str>, with_recent: bool) -> Result<String> {
+pub(crate) fn context(root: &Path, query: Option<&str>, with_recent: bool) -> Result<Context> {
     let terms = query.map(literal_terms).transpose()?;
     let path = database(root)?;
     let mut out = Context::default();
     if !path.try_exists()? {
-        return Ok(serde_json::to_string(&out)?);
+        return Ok(out);
     }
     let db = connect(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let mut stmt = db.prepare(if with_recent && terms.is_some() {
@@ -252,5 +252,5 @@ pub(crate) fn context(root: &Path, query: Option<&str>, with_recent: bool) -> Re
             out.stale.push(note.key);
         }
     }
-    Ok(serde_json::to_string(&out)?)
+    Ok(out)
 }

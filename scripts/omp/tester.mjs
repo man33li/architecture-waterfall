@@ -12,14 +12,39 @@ const png = Buffer.from([137,80,78,71,13,10,26,10]);
 export function registerTester(pi, host) {
   let witness, busy = false, trace = [];
   const tickets = new Set();
+  // A task launched inside eval also has a task id at spawn time. Bind permission
+  // to the direct call and its exact item before dispatch, not to that id alone.
+  const direct = new Map();
+  pi.on('tool_call', (event,ctx) => {
+    if (event.toolName !== 'task' || ctx.agent.kind !== 'main') return;
+    for (const [index,item] of (event.input.tasks ?? [event.input]).entries()) {
+      if (item.agent !== 'aw-tester') continue;
+      if (event.parentToolCallId != null || item.tools?.length || item.model || item.isolated)
+        return {block:true,reason:'Use a direct native tester task without overrides'};
+      direct.set(`${event.toolCallId}:${index}`, {
+        session:host.session(ctx), run:host.run, revision:host.view?.revision,
+      });
+    }
+  });
+  // A detached task can start after the issuing turn has ended. Discard unused
+  // authorizations only once no native task can still consume them.
+  pi.on('session_stop', (_event,ctx) => {
+    if (direct.size && !ctx.getAsyncJobSnapshot()?.running.some(job => job.type === 'task')) direct.clear();
+  });
+  pi.on('session_shutdown', () => direct.clear());
   pi.on('before_subagent_spawn', (event,ctx) => {
     if (event.agent !== 'aw-tester') return;
     try {
-      if (!host.enabled(ctx) || event.invocationKind !== 'task' || !event.spawnKey || !event.parentToolCallId)
+      const key = `${event.parentToolCallId}:${event.itemIndex}`;
+      const binding = direct.get(key);
+      direct.delete(key);
+      if (!host.enabled(ctx) || event.invocationKind !== 'task' || !event.spawnKey ||
+          !binding || binding.session !== host.session(ctx) || binding.run !== host.run)
         throw Error('Use a direct native tester assignment from main');
       const policy = projectPolicy(host.root)?.tester;
       let view = host.refresh(ctx);
-      if (!policy || !policy.artifact || policy.artifact !== view?.artifact || view.phase === 'Plan')
+      if (!policy || !policy.artifact || policy.artifact !== view?.artifact ||
+          binding.revision !== view.revision || view.phase === 'Plan')
         throw Error('No approved test driver for this candidate. Leave the live claim open.');
       const pending = view.criteria.flatMap((c,i) => !view.checks[i] && !view.passed.includes(i) ? [i] : []);
       if (!pending.length) throw Error('No open manual criteria for this artifact');

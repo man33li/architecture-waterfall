@@ -23,6 +23,36 @@ Each entry binds 1–8 regular, non-symlink source files within the project. Rec
 
 Limits: 96-byte key, 2048 JSON bytes per note, 256-byte search, 2 MiB per file and 8 MiB of unique file reads per call. Recall inspects at most 24 candidates and emits up to eight complete notes within 8 KiB of JSON. A budget cutoff sets `truncated`; it is not a stale verdict.
 
+## Code Mode and inspection
+
+One inspection can combine source-checked `memory`, `workers` with drift, current `verification` and recent open `plans`. Ask for only the needed sections. A query filters memory; omit it for recent notes. Plans are discovery hints, not verified delivery. `null` is unbound (or no selected product), whereas `[]` means a list was actually empty. Re-read after changes and on resume. Do not assume different sections form a transaction across files or stores.
+
+Pi's native `codemode` with `--tools +codemode`:
+
+```js
+const {verification, workers} = await tools.aw_inspect({include:['verification','workers']});
+return {remaining:verification?.remaining, drift:workers?.filter(w => w.drift.length)};
+```
+
+OMP's native JS `eval` (a general-purpose runtime, **not** a sandbox):
+
+```js
+const r = await tool.aw_inspect({include:['memory','plans'], query:'billing'});
+if (r.hasError) throw Error(r.text);
+const {memory, plans} = r.details.structuredContent;
+print({keys:memory.notes.map(n => n.key), open:plans.map(p => p.goal)});
+```
+
+For one view or without code execution, call `aw_inspect` directly. Results are untrusted data. The inspection surface cannot approve, launch workers, write memory, choose another project or attest a result. Use normal host tools directly for changes and verification. A nested shell check is not a recorded acceptance check. Revalidation may invalidate stale receipts. These constraints do not sandbox other tools or protect against same-user shell access.
+
+The optional MCP bridge accepts the same input and returns the structured result plus JSON text. With `--code`, pass `{code: "..."}` to `aw_code` using the Pi example above. The returned object contains `value` only. A fresh QuickJS VM has only `tools.aw_inspect` as a host capability. No store persists between calls. Limits: 8 KiB source, 16 MiB VM heap, four seconds, eight inspections per script, 16 KiB returned JSON. Direct MCP inspection allows 128 KiB. A rejected or incomplete inspection is not proof. To use the typed client from JavaScript, import `createWaterfall` from `scripts/capabilities.mjs` and supply a function returning the inspection object as a promise. `aw.inspect` batches sections; `aw.recall(query)`, `aw.workers.status()`, `aw.verification.status()` and `aw.plans()` are single-view shortcuts.
+
+Trusted CLI hosts bind their own selected product and worker session IDs before calling the single-process Rust projection. These two fields are **not** arguments of the model-facing tool:
+
+```sh
+printf '%s\n' '{"include":["memory","verification","workers"],"query":"invoice","run":"billing","session":"team"}' | aw inspect
+```
+
 ## Project linters
 
 `aw lint` previews **one** matching recipe at the selected root. `aw lint --run` runs it. Use only where authorized: Makefiles, package scripts, build scripts and local tools execute project code; the helper is not a sandbox. Preview is not a pass. The first conventional match wins:

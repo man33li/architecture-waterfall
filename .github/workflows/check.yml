@@ -23,3 +23,13 @@ jobs:
           cargo fmt --all --check
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Exercise the optional MCP and Code Mode bridge
+        run: |
+          cargo build --locked --manifest-path scripts/Cargo.toml
+          npm ci --prefix bridge --ignore-scripts
+          npm run typecheck --prefix bridge
+          AW_BINARY="$PWD/scripts/target/debug/aw" npm test --prefix bridge
+          python3 -B tests/harness2/test_export.py

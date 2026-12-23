@@ -22,6 +22,7 @@ const TEXT: usize = 4096;
 enum Op {
     List {},
     Status {},
+    Verification {},
     Records {},
     Discuss {
         topic: Option<String>,
@@ -548,6 +549,33 @@ impl Snapshot {
         "Review the integrated result against the user's goal".into()
     }
 
+    // Project only the acceptance frontier. No candidate token, raw command,
+    // human answers, or receipt text crosses the inspection boundary.
+    fn verification(&self, run: &str) -> Value {
+        if self.revision == 0 {
+            return Value::Null;
+        }
+        let mut passed = Vec::new();
+        let mut remaining = Vec::new();
+        if !self.pending() && !self.replan {
+            let mut receipts = self.receipts.iter().peekable();
+            for (i, outcome) in self.plan.criteria.iter().enumerate() {
+                if receipts
+                    .next_if(|r| r.criterion == i)
+                    .is_some_and(|r| r.passed)
+                {
+                    passed.push(i);
+                } else {
+                    remaining.push(json!({
+                        "criterion":i, "outcome":outcome, "manual":self.plan.checks[i].is_empty()
+                    }));
+                }
+            }
+        }
+        json!({"run":run, "revision":self.revision, "phase":self.phase(), "next":self.next(),
+            "blocked":self.blocked, "passed":passed, "remaining":remaining})
+    }
+
     fn view(&self, run: &str, records: bool) -> Result<Value> {
         if records {
             let mut markdown = String::new();
@@ -796,7 +824,7 @@ impl Snapshot {
                     Err(i) => self.receipts.insert(i, receipt),
                 }
             }
-            Op::List {} | Op::Records {} | Op::Status {} => unreachable!(),
+            Op::List {} | Op::Records {} | Op::Status {} | Op::Verification {} => unreachable!(),
         }
         Ok(())
     }
@@ -922,11 +950,19 @@ pub(crate) fn run(root: &Path, db: &mut Connection, mut request: Value) -> Resul
         return list(db);
     }
     let records = matches!(op, Op::Records {});
-    let query = records || matches!(op, Op::Status {});
+    let verification = matches!(op, Op::Verification {});
+    let query = records || verification || matches!(op, Op::Status {});
+    let render = |snapshot: &Snapshot| {
+        if verification {
+            Ok(snapshot.verification(&run))
+        } else {
+            snapshot.view(&run, records)
+        }
+    };
     let observed = if query {
         let snapshot = load(db, &run)?;
         if !snapshot.stale(root) {
-            return snapshot.view(&run, records);
+            return render(&snapshot);
         }
         snapshot.candidate.map(|c| c.token)
     } else {
@@ -954,5 +990,5 @@ pub(crate) fn run(root: &Path, db: &mut Connection, mut request: Value) -> Resul
     };
     tx.commit()?;
     result?;
-    snapshot.view(&run, records)
+    render(&snapshot)
 }

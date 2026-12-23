@@ -30,7 +30,7 @@ class Review(Fixture):
 
         require(not any(PRIVATE in text(m) for m in messages), 'reviewer inherited private parent memory')
         require('read' in tools and not tools.intersection({'write', 'edit', 'bash', 'builder_write',
-                'aw_remember', 'aw_recall', 'subagent'}), 'reviewer received capabilities outside its role')
+                'aw_remember', 'aw_recall', 'aw_inspect', 'codemode', 'subagent'}), 'reviewer received capabilities outside its role')
         last = messages[-1]
         if last['role'] == 'user':
             return 'read_contract', 'read', {'path': SHARED}
