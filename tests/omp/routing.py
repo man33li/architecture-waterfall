@@ -28,6 +28,11 @@ def main():
         data=json.loads(config.read_text())
         data['todo'].pop('backend')
         data['task']['enableEffort']=True
+        roles = data['modelPresets']['architecture-waterfall']['modelRoles']
+        data['modelPresets']['custom']={'modelRoles':dict(roles,default='fixture/gpt-6-luna:medium',
+            aw_scout='fixture/gpt-6.1-terra:high', aw_architect='fixture/gpt-6-luna:medium',
+            aw_complex_builder='fixture/gpt-6.3-astra:xhigh',aw_reviewer='fixture/gpt-6.3-astra:medium')}
+        data['retry']['fallbackChains']={'aw_scout':['fixture/gpt-6-luna:low']}
         config.write_text(json.dumps(data))
         (h.root/'code').write_text('initial')
         grant(h,{'builders':{'read':[],'write':['code'],'create':[]}})
@@ -57,6 +62,18 @@ def main():
             session=rpc.session
         with h.rpc(session=session) as rpc:
             check(team,rpc,'reviewer','AfterResume','gpt-6.3-astra','high')
+        with h.rpc(flags=['--preset','custom']) as rpc:
+            team.prompt(rpc,'Changed native preset',text('Custom.'))
+            assert (h.requests[-1]['model'],h.requests[-1]['reasoning_effort'])==('gpt-6-luna','medium')
+            check(team,rpc,'scout','CustomScout','gpt-6.1-terra','high')
+            check(team,rpc,'researcher','CustomHard','gpt-6.3-astra','xhigh','[hard] ')
+            check(team,rpc,'reviewer','CustomReviewer','gpt-6.3-astra','medium')
+            check(team,rpc,'reviewer','OtherAuthor','gpt-6-luna','medium','[author:gpt-6.3-astra] ')
+        data['task']['agentModelOverrides']={'aw-scout':'fixture/gpt-6.2-sol:medium'}
+        config.write_text(json.dumps(data))
+        with h.rpc() as rpc:
+            check(team,rpc,'scout','Override','gpt-6.2-sol','medium')
+        assert json.loads(config.read_text())['retry']==data['retry']
         models=agent/'models.yml'
         catalog=json.loads(models.read_text())
         catalog['providers']['fixture']['models']=[row for row in catalog['providers']['fixture']['models'] if row['id']!='gpt-6.2-sol']
@@ -79,6 +96,6 @@ def main():
             team.queue.append(call('task',{'context':'Only read', 'tasks':[{'agent':'cross-researcher','name':'Legacy','task':'Read','solutionSpace':'one'}]}))
             rpc.prompt('Use old profile')
             assert 'Legacy' in team.seen and 'aw_plan' not in tools(h.requests[-1])
-    print('OMP provider: Astra high main, architect, scout, research and hard cross-check, critic, Sol builder → Astra reviewer after resume; legacy denied when active, usable with opt-out.')
+    print('OMP provider: preset and custom effort edits, task override, dynamic research and reviewer, resume, unavailable model, legacy denial and opt-out passed.')
 
 if __name__=='__main__': main()

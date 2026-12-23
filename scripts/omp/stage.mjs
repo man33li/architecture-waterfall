@@ -3,8 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { accessList, home, privateRead, saveProject, trustParent } from './service.mjs';
-import { profile, roles } from './roles.mjs';
-import { profileRoute } from '../routing.mjs';
+import { alias, profile, roles } from './roles.mjs';
 
 const usage = `node scripts/omp/stage.mjs AW_BINARY NEW_PACKAGE PROJECT [PROJECT...]
        node scripts/omp/stage.mjs --project PACKAGE PROJECT [PRIVATE_POLICY.json]
@@ -84,9 +83,14 @@ if (mode === '--trust-parent') {
     fs.copyFileSync(path.join(home,'../pi/widget.mjs'),path.join(dest,'widget.mjs'));
     fs.copyFileSync(path.join(src,'SKILL.md'),path.join(dest,'SKILL.md'));
     for (const name of ['PLANNING.md','FACTORY.md','USAGE.md']) fs.copyFileSync(path.join(home,'..',name),path.join(dest,name));
-    const mainModel = profileRoute('main').join(':');
-    for (const name of Object.keys(roles)) fs.writeFileSync(path.join(dest,'agents',name+'.md'),profile(name,profileRoute(name.slice(3))));
-    fs.writeFileSync(path.join(dest,'defaults.yml'),`modelRoles:\n  default: ${mainModel}\ndefaultThinkingLevel: high\ntask:\n  capEffortAtParent: false\n  isolation:\n    enabled: true\n    apply: false\n`);
+    const preset = JSON.parse(fs.readFileSync(path.join(home,'preset.json'),'utf8'));
+    const {modelRoles} = preset.modelPresets[preset.modelPreset];
+    for (const name of Object.keys(roles)) {
+      if (!modelRoles[alias(name).slice(1)]) throw Error(`Missing native role for ${name}`);
+      fs.writeFileSync(path.join(dest,'agents',name+'.md'),profile(name));
+    }
+    const task = {capEffortAtParent:false,isolation:{enabled:true,apply:false}};
+    fs.writeFileSync(path.join(dest,'defaults.yml'),JSON.stringify({...preset,task},null,2)+'\n');
     const aw = path.join(dest,'bin/aw');
     fs.copyFileSync(binary, aw);
     fs.chmodSync(aw,0o700);

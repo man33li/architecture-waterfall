@@ -3,20 +3,20 @@
 @@ -114,2 +114,5 @@
      if (p.context !== undefined && p.context !== 'fresh') return fail('Use fresh context. Scoped workers cannot inherit the parent conversation.');
 +    let setRoute;
-+    try { setRoute = factory.route(ctx,p); }
++    try { setRoute = await factory.route(ctx,p); }
 +    catch (error) { return fail(error.message); }
      if (builderProfiles.includes(p.agent)) {
 @@ -161,2 +164,3 @@
          useFreshProfile(p, handoff && { [binding]: handoff.ticket });
-+        setRoute();
++        setRoute?.();
          return;
 @@ -180,4 +184,5 @@
            [testerBinding]: { role: 'application-tester', cwd: g.cwd, grantDigest: g.grantDigest },
          });
-+        setRoute();
++        setRoute?.();
          return;
        } catch (err) { return fail(`Application test not admitted: ${err.message}`); }
 @@ -212,2 +217,3 @@
        useFreshProfile(p, p.agent === 'sol' ? { 'lean-workflow/1': { role: 'implementation-reviewer' } } : undefined);
-+      setRoute();
++      setRoute?.();
        return;

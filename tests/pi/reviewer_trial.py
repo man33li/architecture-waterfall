@@ -2,7 +2,6 @@
 import argparse
 import json
 from pathlib import Path
-import re
 import threading
 import time
 
@@ -42,10 +41,7 @@ class Review(Fixture):
 
 def prepare(root, _repo, env, fixture):
     agent = Path(env['PI_CODING_AGENT_DIR'])
-    profile, count = re.subn(r'^model: .*$', 'model: fixture/fixture',
-                             (AGENT / 'agents/sol.md').read_text(), flags=re.M)
-    require(count == 1, 'could not isolate reviewer model')
-    (agent / 'agents/sol.md').write_text(profile)
+    fixture.expected=('gpt-6.2-sol','xhigh' if fixture.profile=='workflow-critic' else 'high')
     if fixture.blackhole:
         module = AGENT / 'npm/node_modules/pi-blackhole/dist/index.js'
         (agent / 'extensions/blackhole.js').write_text(f'export {{default}} from {json.dumps(str(module))};')

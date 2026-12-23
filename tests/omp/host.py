@@ -15,7 +15,6 @@ import time
 
 REPO = Path(__file__).resolve().parents[2]
 MODEL = 'fixture/fixture'
-ROLES = 'architect scout researcher builder complex-builder reviewer tester critic'.split()
 
 
 def call(name, args, id=None):
@@ -115,6 +114,7 @@ class Host:
                                         'thinking':{'mode':'effort','efforts':['low','medium','high','xhigh']}})}
                                     for model in self.models]}
             (agent / 'models.yml').write_text(json.dumps({'providers': {'fixture': provider}}))
+            preset = json.loads((self.package/'defaults.yml').read_text().replace('openai-codex/','fixture/'))
             (agent / 'config.yml').write_text(json.dumps({
                 'extensions': [str(self.package)] if self.configured else [],
                 'startup': {'quiet': True, 'setupWizard': False, 'checkUpdate': False},
@@ -127,8 +127,7 @@ class Host:
                          'backend': 'architecture-waterfall' if self.configured else 'native'},
                 'async': {'widgets': False}, 'memories': {'enabled': False},
                 'modelRoles': {'default':MODEL},
-                'task': {'capEffortAtParent':False,'agentModelOverrides': {'aw-' + role: MODEL for role in ROLES},
-                         'isolation': {'enabled': True, 'apply': False}},
+                **preset,
             }))
             threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
             resources.callback(server.shutdown)

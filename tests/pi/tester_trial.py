@@ -1,12 +1,11 @@
 """Run only in a disposable isolated Xvfb lane. No host display or GPU access."""
 import json
-import re
 import subprocess
 import threading
 import time
 import zlib
 from pathlib import Path
-from worker_trial import AGENT, Fixture, main, require, text
+from worker_trial import Fixture, main, require, text
 
 APP = r'''
 #include <X11/Xlib.h>
@@ -33,16 +32,9 @@ def prepare(root, repo, env, fixture):
     app = repo / 'indicator'
     (repo / 'indicator.c').write_text(APP)
     subprocess.run(['cc', 'indicator.c', '-o', app, '-lX11'], cwd=repo, env=env, check=True, timeout=10)
-    agent = Path(env['PI_CODING_AGENT_DIR'])
     env['PI_WORKFLOW_TEST_LANES'] = str(root / 'tester')
     cmd = ['node', root / 'runtime/tester/grant.mjs', 'indicator', repo, app]
     fixture.cwd = Path(json.loads(subprocess.check_output(cmd, env=env, timeout=8))['cwd'])
-    profile = (AGENT / 'agents/workflow-tester.md').read_text()
-    (agent / 'agents/workflow-tester.md').write_text(re.sub('^model: .*$', 'model: fixture/fixture', profile, flags=re.M))
-    config = agent / 'models.json'
-    data = json.loads(config.read_text())
-    data['providers']['fixture']['models'][0]['input'] = ['text', 'image']
-    config.write_text(json.dumps(data))
 
 
 def color(file):

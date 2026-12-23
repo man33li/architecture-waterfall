@@ -124,7 +124,7 @@ class Provider(BaseHTTPRequestHandler):
             elif 'tester_ui' in tools:
                 expected = ('gpt-6.2-sol','medium')
             elif 'aw_plan' in tools:
-                expected = ('gpt-6.3-astra','high')
+                expected = getattr(fixture,'main_route',('gpt-6.3-astra','high'))
             else:
                 expected = getattr(fixture,'expected',None)
             actual = (request['model'],request.get('reasoning_effort'))
@@ -306,21 +306,16 @@ def configure(root, port):
     (agent / 'npm/node_modules/pi-subagents').symlink_to(PACKAGE, target_is_directory=True)
     for name, module in [('aw', runtime / 'extension.mjs'), ('subagents', PACKAGE / 'bundle/index.js')]:
         (agent / f'extensions/{name}.js').write_text(f'export {{default}} from {json.dumps(str(module))};')
-    profile, count = re.subn(r'^model: .*$', 'model: fixture/fixture',
-                             (AGENT / 'agents/workflow-builder.md').read_text(), flags=re.M)
-    require(count == 1, 'could not isolate builder model')
-    (agent / 'agents/workflow-builder.md').write_text(profile)
-    (agent / 'agents/sol.md').write_text(re.sub(r'^model: .*$', 'model: fixture/fixture',
-        (AGENT / 'agents/sol.md').read_text(), flags=re.M))
-    for name in ('workflow-complex-builder', 'workflow-critic'):
-        profile, count = re.subn(r'^model: .*$', 'model: fixture/fixture',
-                                 (runtime / f'profiles/{name}.md').read_text(), flags=re.M)
-        require(count == 1, 'could not isolate specialist model')
-        (agent / f'agents/{name}.md').write_text(profile)
+    for name in ('workflow-builder','workflow-complex-builder','workflow-critic','workflow-tester','astra','sol','terra','luna'):
+        file = f'{name}.md'
+        src = runtime/'profiles'/file if name in ('workflow-complex-builder','workflow-critic') else AGENT/'agents'/file
+        profile, count = re.subn(r'^model: [^/]+/', 'model: fixture/', src.read_text(), flags=re.M)
+        require(count == 1, 'could not isolate agent model')
+        (agent/'agents'/file).write_text(profile)
     (agent / 'extensions/subagent').mkdir()
     (agent / 'extensions/subagent/config.json').write_text(json.dumps({'defaultSubagentContext': 'fork'}))
-    (agent / 'settings.json').write_text(json.dumps({'compaction': {'enabled': False}, 'defaultThinkingLevel': 'off',
-        'defaultProvider':'fixture','defaultModel':'fixture'}))
+    (agent / 'settings.json').write_text(json.dumps({'compaction': {'enabled': False}, 'defaultThinkingLevel': 'high',
+        'defaultProvider':'fixture','defaultModel':'gpt-6.3-astra'}))
     models = [dict(id=name,reasoning=True,input=['text','image'],compat={'supportsReasoningEffort':True},
                    thinkingLevelMap={'xhigh':'xhigh'})
               for name in ['gpt-6.3-astra','gpt-6.2-sol','gpt-6.1-terra','gpt-6-luna']]

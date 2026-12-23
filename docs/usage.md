@@ -113,9 +113,13 @@ In active Waterfall projects, main plus eight workers are the available roles. U
 | Application testing | `aw-tester` | `workflow-tester` | Sol 6.2 Medium |
 | Architectural challenge | `aw-critic` | `workflow-critic` | Sol 6.2 XHigh, subject to host limits |
 
-A Pi profile name describes the assignment even when its model changes. Review routing considers builder assignments and direct file edits recorded on the session branch for the current goal. For work from another session or an external edit, start the review task with `[author:sol]`, `[author:terra]` or `[author:astra]`. It prefers an available model outside the known authors, trying Sol, Astra and Terra. If none is distinct, require a fresh non-author session anyway. Do not treat model diversity as independent-provider review.
+These are starting assignments. **The host owns the model and effort**; the extension does not switch main or force a provider at startup.
 
-The native router uses the active provider, not arbitrary model names from a task. If an assigned model is unavailable, continue independent work instead of launching a legacy role. Host effort limits, explicit main selections and account availability still matter. Inspect the requested model and effort in host diagnostics, not just the profile name.
+**OMP:** open `/models` → **Roles**. Main is `default`; each worker uses the matching role with underscores, e.g. `aw_scout` or `aw_complex_builder`. Select a row to change its model, or press `t` to change thinking. While on a preset, edits are session-local until you save them (`s` in Roles or `/modelpreset save my-waterfall`). Use `/modelpreset switch my-waterfall` to select the saved version. Saved sessions can retain their own preset or explicit main model. `task.agentModelOverrides` keyed by the hyphenated agent name takes precedence over its ordinary role alias. Keep the eight `aw_` roles in any preset used for Waterfall work, or provide them in base `modelRoles`. `/modelpreset clear` returns to the underlying configuration. `--no-extensions` turns off Waterfall enforcement, not the host's preset.
+
+**Pi:** use `/model` for main, and the installed `pi-subagents` profiles or `subagents.agentOverrides` in Pi settings for workers. Provider-specific `agentOverridesByProvider` can take precedence. For example, `{"subagents":{"agentOverrides":{"terra":{"model":"provider/model-id","thinking":"high"}}}}` changes research without changing write permissions. Replace the example selector and merge into existing settings. Restart to load changed profiles.
+
+**Dynamic assignments:** `[hard]` on a research task borrows the complex builder role's native selector, never its tools. A review uses the configured reviewer unless unavailable or among the recorded authors, then tries the architect and researcher settings. For earlier work or external edits, prefix the review with `[author:MODEL_ID]` using the model ID without its provider. A different model is preferred, but a fresh non-author is always required. Host budgets, availability, project settings and retry policies still apply.
 
 ## Control delegated work
 

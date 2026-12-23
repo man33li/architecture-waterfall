@@ -30,9 +30,18 @@ const codeMode = {
   'factory/capabilities.mjs':'c9bfd64e637b0960fa9e22cb2f86ca291a805eaa4fc08b27521ba3b16a47373d',
 };
 
+const routed = {
+  ...codeMode,
+  'native-host.mjs':'4663ca8bd4a01ab1a3de08723156d1a6e40626e6323806cca4f6d257680cb89e',
+  'factory/monitor.mjs':'31144fde1edf85774493af3e4a737eb17b68b17d603cfa8fd177e951cbc046ef',
+  'factory/routing.mjs':'2ef2270550f5538b64e751abf3c510685fad56a295e26250eeeb3ce48984cbf0',
+};
+
 export function checkRoles(root, codemode) {
   const prior = fs.existsSync(path.join(root, 'factory/capabilities.mjs'));
-  for (const [file, expected] of Object.entries(codemode ? (prior ? codeMode : efficiency) : roles)) {
+  const routing = fs.existsSync(path.join(root,'factory/routing.mjs'));
+  const expectedFiles = !codemode ? roles : routing ? routed : prior ? codeMode : efficiency;
+  for (const [file, expected] of Object.entries(expectedFiles)) {
     const bytes = fs.readFileSync(path.join(root, file));
     if (createHash('sha256').update(bytes).digest('hex') !== expected)
       throw Error(`Unsupported ${codemode ? 'efficiency' : 'roles'} release: review ${file} before upgrading`);
@@ -40,7 +49,6 @@ export function checkRoles(root, codemode) {
   for (const name of ['workflow-critic', 'workflow-complex-builder'])
     fs.accessSync(path.join(root, 'profiles', `${name}.md`), fs.constants.R_OK);
   if (!codemode && fs.existsSync(path.join(root, 'factory/dialogue.mjs'))) throw Error('Release already has a dialogue adapter');
-  if (fs.existsSync(path.join(root, 'factory/routing.mjs'))) throw Error('Release already has a routing adapter');
 
   // The bridge is generated per managed installation. Never rebind it to another SDK.
   const install = process.env.PI_MANAGED_INSTALL_ROOT || path.join(os.userInfo().homedir, '.pi/agent/install');
@@ -51,4 +59,5 @@ export function checkRoles(root, codemode) {
   const bridge = fs.readFileSync(path.join(root, 'factory/pi-path-api.mjs'), 'utf8');
   if (bridge !== `export { readCandidates, resolveToCwd } from ${JSON.stringify(api)};\n`)
     throw Error('Unexpected Pi path API bridge in roles release');
+  return routing;
 }

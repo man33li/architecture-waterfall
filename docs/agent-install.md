@@ -62,7 +62,7 @@ From the source checkout, after the build above:
 mkdir -p "$HOME/.local/share/architecture-waterfall"
 AW_PACKAGE="$HOME/.local/share/architecture-waterfall/omp-$(git rev-parse --short HEAD)"
 node scripts/omp/stage.mjs "$AW_BINARY" "$AW_PACKAGE" "$PROJECT"
-(cd "$PROJECT" && omp --extension "$AW_PACKAGE")
+(cd "$PROJECT" && omp --extension "$AW_PACKAGE" --config "$AW_PACKAGE/defaults.yml")
 ```
 
 For a ZIP without Git metadata, set `AW_PACKAGE` to a fresh absolute directory under the same parent, for example `"$HOME/.local/share/architecture-waterfall/omp-v1"`. Staging creates the final directory and refuses an existing one. Additional exact project roots can follow `"$PROJECT"`. The package must be outside **all** enrolled roots.
@@ -79,7 +79,8 @@ extensions:
   - /absolute/path/to/your/staged/omp-package
 ```
 
-3. From the registered project root, run `omp`, then `/aw-status`. If a project config replaces the extension list, reconcile that list. `omp --no-extensions` skips automatic loading for one launch; explicit `-e` paths still load.
+3. Merge the [Waterfall preset](../scripts/omp/preset.json) into the same profile: add the `architecture-waterfall` entry under `modelPresets` and set `modelPreset: architecture-waterfall` for new sessions. JSON values are valid YAML. Keep existing presets, fallback chains and unrelated settings. Do not overwrite a customized preset when upgrading. The trial overlay `defaults.yml` also sets task isolation and the parent effort cap; **omit that overlay for ordinary use** so profile edits take effect.
+4. From the registered project root, run `omp`, then `/aw-status`. Use `/modelpreset switch architecture-waterfall` in older sessions that have another preset. If a project config replaces the extension list, reconcile that list. `omp --no-extensions` skips automatic loading for one launch; explicit `-e` paths still load. Native model settings are independent of extension loading.
 
 **Use only one release.** After configuring startup, remove any earlier `-e` from your launch command or alias. Two different releases can both try to reserve the same edit. If you see a reservation conflict, first check live workers. Never delete a live claim. Once work has stopped, reopen with `omp --resume` and no extra extension path.
 
@@ -93,7 +94,7 @@ node "$SOURCE/scripts/omp/stage.mjs" --trust-parent "$AW_PACKAGE" "$HOME/Project
 
 The parent and eligible children must be user-owned with no group or other write permission. Hidden children, nested directories and outside symlink targets are not covered. A replaced directory does not inherit an old registration. To exclude a project, use `node "$SOURCE/scripts/omp/stage.mjs" --remove "$AW_PACKAGE" "$PROJECT"`. Keep unrelated or untrusted checkouts outside an approved parent.
 
-**Models and delegation:** the [native roster](usage.md#native-model-routing) selects Astra High for main when available on the active provider and no main model was specified on the command line. Waterfall assigns worker models at dispatch, not from legacy aliases. OMP's default parent-effort cap limits the critic to High under a High parent. To allow the critic's XHigh request, launch with `--config "$AW_PACKAGE/defaults.yml"` or set `task.capEffortAtParent: false` in the applicable settings. This controls **all** child launches in that configuration, including outside Waterfall. Respect operator limits. Use [operator grants](../scripts/FACTORY.md#native-omp) only when required; tests and application drivers are separate permissions. Builder tests require Linux bubblewrap.
+**Models and delegation:** use [native role settings](usage.md#native-model-routing) for model and effort changes. OMP normally caps child effort at the parent's level. If appropriate, set `capEffortAtParent: false` under `task` to let the critic request XHigh under a High parent. This affects all children in that configuration. Use [operator grants](../scripts/FACTORY.md#native-omp) only when required; tests and application drivers are separate permissions. Builder tests require Linux bubblewrap.
 
 **Upgrade or roll back:** stage a new directory, review its registrations and grants, test it and replace the old entry, never append a second release. Keep the previous directory until its workers finish. To undo, restore the old entry or remove only the new one, then reopen the session.
 
@@ -101,7 +102,7 @@ The parent and eligible children must be user-owned with no group or other write
 
 **Stock Pi:** use the [portable skill](manual-install.md) and invoke `/skill:architecture-waterfall`. The native overlay is not a self-contained Pi package. A stock install cannot be converted by pointing `pi -e` at `scripts/pi/`.
 
-**Existing native Waterfall:** resolve the existing loader's target to identify the active release. The following migration installs Code Mode and native routing over a compatible **Pi 1.11.0 efficiency or pre-routing Code Mode release** with its existing managed install, `pi-subagents` and profiles. For earlier bases see [Pi staging and verification](../scripts/FACTORY.md#pi-staging-and-verification). Do not bypass compatibility checks.
+**Existing native Waterfall:** resolve the existing loader's target to identify the active release. The following migration installs native role selection over a compatible **Pi 1.11.0 efficiency, Code Mode or 641e8c81f8 routing release** with its existing managed install, `pi-subagents` 0.91.0 and profiles. Keep custom loader logic; change only the import path. For earlier bases see [Pi staging and verification](../scripts/FACTORY.md#pi-staging-and-verification). Do not bypass compatibility checks.
 
 ```sh
 cd "$SOURCE"

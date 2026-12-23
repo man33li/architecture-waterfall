@@ -1,0 +1,22 @@
+--- a/native-host.mjs
++++ b/native-host.mjs
+@@ -114,3 +114,3 @@
+     let setRoute;
+-    try { setRoute = factory.route(ctx,p); }
++    try { setRoute = await factory.route(ctx,p); }
+     catch (error) { return fail(error.message); }
+@@ -164,3 +164,3 @@
+         useFreshProfile(p, handoff && { [binding]: handoff.ticket });
+-        setRoute();
++        setRoute?.();
+         return;
+@@ -184,3 +184,3 @@
+         });
+-        setRoute();
++        setRoute?.();
+         return;
+@@ -217,3 +217,3 @@
+       useFreshProfile(p, p.agent === 'sol' ? { 'lean-workflow/1': { role: 'implementation-reviewer' } } : undefined);
+-      setRoute();
++      setRoute?.();
+       return;
