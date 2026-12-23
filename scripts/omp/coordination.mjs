@@ -189,7 +189,7 @@ function registerMain(pi, host) {
 
 function registerWorker(pi, host) {
   let lane;
-  const tools = new Set([...roles['aw-builder'][2], 'yield']);
+  const tools = new Set([...roles['aw-builder'][0], 'yield']);
   async function scoped(ctx, action) {
     if (!child(ctx) || ctx.agent.depth !== 1) throw Error('Only a scoped native builder may use this tool');
     const root = fs.realpathSync(ctx.cwd);

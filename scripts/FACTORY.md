@@ -107,6 +107,7 @@ From the source checkout, after building the helper:
 ```sh
 export AW_BINARY="$PWD/scripts/target/release/aw"
 python3 -B tests/omp/automatic.py
+python3 -B tests/omp/routing.py
 python3 -B tests/omp/journey.py
 python3 -B tests/omp/workers.py
 python3 -B tests/omp/terminal.py
@@ -123,6 +124,7 @@ cargo build --locked --release --manifest-path scripts/Cargo.toml
 export AW_BINARY="$PWD/scripts/target/release/aw" AW_EFFICIENCY_BASE="$ACTIVE_RELEASE"
 node scripts/pi/stage.mjs --codemode "$ACTIVE_RELEASE" "$AW_BINARY" "$DEST"
 python3 -B tests/pi/codemode_trial.py
+python3 -B tests/pi/routing_trial.py
 node tests/pi/boundaries.mjs
 ```
 

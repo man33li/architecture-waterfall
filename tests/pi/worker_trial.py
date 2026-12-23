@@ -49,12 +49,18 @@ class Fixture:
         self.pending = None
         self.release = threading.Event()
         self.held = {worker: threading.Event() for worker in OUTPUTS}
+        self.reviewed = False
         self.ids = itertools.count()
 
     def answer(self, request):
         messages = request['messages']
         tools = {t['function']['name'] for t in request.get('tools', [])}
         if 'builder_write' not in tools:
+            if 'aw_plan' not in tools and getattr(self, 'expected', None):
+                require('read' in tools and not tools.intersection({'write','bash','edit'}),'unexpected reviewer tools')
+                self.reviewed = True
+                self.events.put({'type':'reviewed'})
+                return None
             # Ignore unsolicited native completion notices, even if a notice
             # arrives just before our next RPC follow-up is delivered.
             pending = self.pending
@@ -110,7 +116,19 @@ class Provider(BaseHTTPRequestHandler):
         fixture = self.server.fixture
         try:
             request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-            require(self.path == '/v1/chat/completions' and request['model'] == 'fixture', 'unexpected provider route')
+            require(self.path == '/v1/chat/completions', 'unexpected provider route')
+            tools = {t['function']['name'] for t in request.get('tools', [])}
+            if 'builder_write' in tools:
+                complex_task = any('trial-child:bravo:' in text(m) for m in request['messages'])
+                expected = ('gpt-6.2-sol','high') if complex_task else ('gpt-6.1-terra','medium')
+            elif 'tester_ui' in tools:
+                expected = ('gpt-6.2-sol','medium')
+            elif 'aw_plan' in tools:
+                expected = ('gpt-6.3-astra','high')
+            else:
+                expected = getattr(fixture,'expected',None)
+            actual = (request['model'],request.get('reasoning_effort'))
+            require(expected is None or actual==expected, f'provider got {actual}, expected {expected}')
             call = fixture.answer(request)
         except Exception as error:
             fixture.events.put(error)
@@ -122,7 +140,7 @@ class Provider(BaseHTTPRequestHandler):
                                         function=dict(name=name, arguments=json.dumps(args)))]
         else:
             delta['content'] = 'Trial turn complete.'
-        chunk = dict(id=f'fixture-{next(fixture.ids)}', object='chat.completion.chunk', created=1, model='fixture',
+        chunk = dict(id=f'fixture-{next(fixture.ids)}', object='chat.completion.chunk', created=1, model=request['model'],
                      choices=[dict(index=0, delta=delta, finish_reason='tool_calls' if call else 'stop')])
         self.send_response(200)
         self.send_header('Content-Type', 'text/event-stream')
@@ -242,6 +260,11 @@ def exercise(rpc, lanes):
         require((lane / 'native-retired').read_bytes() == (lane / 'dispatched').read_bytes() and
                 (lane / 'retired').read_bytes() == (lane / 'child-session').read_bytes(), 'invalid retirement receipt')
 
+    rpc.fixture.expected=('gpt-6.3-astra','high')
+    rpc.tool('subagent', agent='sol',task='Review the contract independently',**{'async':True})
+    deadline = time.monotonic() + 25
+    while not rpc.fixture.reviewed:
+        rpc.receive(deadline, 'review by a model other than the two builders')
     edits = {}
     for worker, (path, _) in OUTPUTS.items():
         report = json.loads(rpc.tool('builder_handoff', id=worker))
@@ -287,6 +310,8 @@ def configure(root, port):
                              (AGENT / 'agents/workflow-builder.md').read_text(), flags=re.M)
     require(count == 1, 'could not isolate builder model')
     (agent / 'agents/workflow-builder.md').write_text(profile)
+    (agent / 'agents/sol.md').write_text(re.sub(r'^model: .*$', 'model: fixture/fixture',
+        (AGENT / 'agents/sol.md').read_text(), flags=re.M))
     for name in ('workflow-complex-builder', 'workflow-critic'):
         profile, count = re.subn(r'^model: .*$', 'model: fixture/fixture',
                                  (runtime / f'profiles/{name}.md').read_text(), flags=re.M)
@@ -294,16 +319,20 @@ def configure(root, port):
         (agent / f'agents/{name}.md').write_text(profile)
     (agent / 'extensions/subagent').mkdir()
     (agent / 'extensions/subagent/config.json').write_text(json.dumps({'defaultSubagentContext': 'fork'}))
-    (agent / 'settings.json').write_text(json.dumps({'compaction': {'enabled': False}, 'defaultThinkingLevel': 'off'}))
+    (agent / 'settings.json').write_text(json.dumps({'compaction': {'enabled': False}, 'defaultThinkingLevel': 'off',
+        'defaultProvider':'fixture','defaultModel':'fixture'}))
+    models = [dict(id=name,reasoning=True,input=['text','image'],compat={'supportsReasoningEffort':True},
+                   thinkingLevelMap={'xhigh':'xhigh'})
+              for name in ['gpt-6.3-astra','gpt-6.2-sol','gpt-6.1-terra','gpt-6-luna']]
     provider = dict(api='openai-completions', apiKey='loopback-only', baseUrl=f'http://127.0.0.1:{port}/v1',
-                    models=[{'id': 'fixture'}])
+                    models=[{'id': 'fixture'},*models])
     (agent / 'models.json').write_text(json.dumps({'providers': {'fixture': provider}}))
     (repo / SHARED).write_text(RULE)
     (repo / EXTRA).write_text('alpha-only-canary\n')
     for path, _ in OUTPUTS.values():
         (repo / path).write_text('original\n')
     cmd = [AGENT / 'bin/pi', '--agent-dir', agent, '--offline', '--no-mcp', '--no-skills', '--approve',
-           '--provider', 'fixture', '--model', 'fixture', '--thinking', 'off', '--mode', 'rpc']
+           '--mode', 'rpc']
     return cmd, repo, lanes, env
 
 

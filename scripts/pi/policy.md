@@ -12,4 +12,6 @@ Use `subagent_status({view:"fleet"})` on demand. For a manual UI criterion, use 
 
 ### Native role routing
 
+Use only the eight named workers below. Use `terra` for both research and independent cross-checks. Prefix difficult research tasks with `[hard]` to select Sol High without expanding read rights. Always use a fresh `sol` reviewer after integration; the host prefers a model outside the detected author set. For earlier implementations, start the review task with `[author:sol]`, `[author:terra]` or `[author:astra]`. Never supply a model or effort override.
+
 On Pi use `astra` for planning, `luna` for scouting, `terra` for proposals, `sol` for independent review and `workflow-critic` for disputed architectural assumptions. All five are read-only. Use `workflow-builder` for ordinary edits or `workflow-complex-builder` for complex implementation under the same scoped lane protocol. Dispatch independent UI work to `workflow-tester`. The host owns model and effort selection. Do not send execution overrides or widen a grant to imitate a specialist.

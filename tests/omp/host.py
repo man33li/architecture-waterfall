@@ -45,10 +45,12 @@ class Provider(BaseHTTPRequestHandler):
         try:
             assert self.path == '/v1/chat/completions', self.path
             req = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-            assert req['model'] == 'fixture' and req['stream'], req['model']
+            assert req['stream'] and req['model'] in host.models, req['model']
             n = next(host.sequence)
             # Native task dispatch also issues a title-only side request, even with --no-title.
-            if not req.get('tools') and 'Label the delegated work' in content(req['messages'][0]):
+            if not req.get('tools') and 'What is 17 times 23?' in content(req['messages'][0]):
+                reply = text('391')  # OMP probes the effort ladder separately from model turns.
+            elif not req.get('tools') and 'Label the delegated work' in content(req['messages'][0]):
                 reply = text('<title>Inspect the fixture</title>')
             else:
                 host.requests.append(req)
@@ -59,7 +61,7 @@ class Provider(BaseHTTPRequestHandler):
                 tool = dict(reply, index=0, type='function', id=reply['id'] or f'call_fixture_{n}')
                 reply = {'tool_calls': [tool]}
             finish = 'tool_calls' if 'tool_calls' in reply else 'stop'
-            frame = {'object': 'chat.completion.chunk', 'created': 1, 'id': f'chatcmpl-{n}', 'model': 'fixture'}
+            frame = {'object': 'chat.completion.chunk', 'created': 1, 'id': f'chatcmpl-{n}', 'model': req['model']}
             body = bytearray()
             for delta, reason in [(dict(reply, role='assistant'), None), ({}, finish)]:
                 frame['choices'] = [{'index': 0, 'delta': delta, 'finish_reason': reason}]
@@ -80,6 +82,8 @@ class Host:
     def __init__(self, respond, answer=None, configured=False):
         self.respond, self.answer = respond, answer
         self.configured = configured
+        self.models = ['fixture','gpt-6.3-astra','gpt-6.2-sol','gpt-6-luna','gpt-6.1-terra']
+        self.model_flags = ['--model', MODEL, '--thinking', 'off']
         self.requests, self.failures = [], []
         self.sequence = count(1)
 
@@ -104,8 +108,12 @@ class Host:
             server.host = self
             provider = {'api': 'openai-completions', 'auth': 'none',
                         'baseUrl': f'http://127.0.0.1:{server.server_port}/v1',
-                        'models': [{'id': 'fixture', 'name': 'Fixture', 'reasoning': False, 'input': ['text'],
-                                    'contextWindow': 128000, 'maxTokens': 8192}]}
+                        'models': [{'id': model, 'name': 'Fixture' if model=='fixture' else model,
+                                    'input':['text'],'contextWindow':128000,'maxTokens':8192,
+                                    **({'reasoning':False} if model=='fixture' else {
+                                        'reasoning':True,'compat':{'supportsReasoningEffort':True},
+                                        'thinking':{'mode':'effort','efforts':['low','medium','high','xhigh']}})}
+                                    for model in self.models]}
             (agent / 'models.yml').write_text(json.dumps({'providers': {'fixture': provider}}))
             (agent / 'config.yml').write_text(json.dumps({
                 'extensions': [str(self.package)] if self.configured else [],
@@ -118,7 +126,8 @@ class Host:
                 'todo': {'reminders': False, 'midRunNudges': 'off',
                          'backend': 'architecture-waterfall' if self.configured else 'native'},
                 'async': {'widgets': False}, 'memories': {'enabled': False},
-                'task': {'agentModelOverrides': {'aw-' + role: MODEL for role in ROLES},
+                'modelRoles': {'default':MODEL},
+                'task': {'capEffortAtParent':False,'agentModelOverrides': {'aw-' + role: MODEL for role in ROLES},
                          'isolation': {'enabled': True, 'apply': False}},
             }))
             threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
@@ -136,7 +145,7 @@ class Host:
 
     @contextmanager
     def process(self, *flags, root=None, **stdio):
-        cmd = ['omp', '--offline', '--model', MODEL, '--thinking', 'off', '--no-title', '--no-prewalk',
+        cmd = ['omp', '--offline', *self.model_flags, '--no-title', '--no-prewalk',
                '--no-lsp', '--no-skills', '--no-rules', '--no-context-files',
                *([] if self.configured else ['--no-extensions','--extension',self.package]), *flags]
         with subprocess.Popen(cmd, cwd=root or self.root, env=self.env, start_new_session=True, **stdio) as proc:

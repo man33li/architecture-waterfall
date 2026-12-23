@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { request, clean } from './service.mjs';
+import { router, piRoles } from './routing.mjs';
 import { inputSchema, outputSchema, inspectArgs, inspectDescription } from './capabilities.mjs';
 import { holdInline, rejectSecrets, rejectedLaunch, releaseRetired, sweep } from './coordination.mjs';
 import { lines, summary } from './widget.mjs';
@@ -94,6 +95,8 @@ export function registerFactory(pi) {
   }
   pi.on('session_start', start);
   pi.on('session_tree', start);
+  const main = process.env.PI_SUBAGENT_CHILD !== '1';
+  const routing = router(pi,ctx=>main && trusted(ctx),()=>run);
   pi.on('session_shutdown', (_e, ctx) => {
     epoch++; userTurn = false;
     finishAll();
@@ -154,7 +157,7 @@ export function registerFactory(pi) {
 
   // Only this read projection crosses Pi's nested tool boundary. Capture child
   // status at registration: foreground workers restore the parent environment.
-  if (process.env.PI_SUBAGENT_CHILD !== '1') pi.registerTool({
+  if (main) pi.registerTool({
     name:'aw_inspect', label:'Inspect Waterfall', description:inspectDescription,
     parameters:inputSchema, outputSchema, exposure:'direct', annotations:{readOnlyHint:true},
     // Pi normally coerces arguments before validation. Reject malformed input
@@ -403,6 +406,16 @@ export function registerFactory(pi) {
       } });
   }
   return {
+    route(ctx,call) {
+      if (!Object.hasOwn(piRoles,call.agent)) throw Error('Use a named Waterfall role only');
+      if (call.model) throw Error('Waterfall owns model selection');
+      const role = piRoles[call.agent];
+      const {model,id} = routing.route(ctx,role,call.task);
+      return () => {
+        call.model = model;
+        if (role==='builder' || role==='complex-builder') routing.record(ctx,id);
+      };
+    },
     paused:() => aborted,
     tester(ctx, grant) {
       if (!trusted(ctx) || !run) return '';

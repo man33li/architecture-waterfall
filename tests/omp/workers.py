@@ -25,6 +25,9 @@ class Team(Script):
         assert 'owner-only-fact' not in messages(req,'user')
         role = next((role for role in self.children if f'Only-{role}-work' in messages(req,'user')),None)
         assert role, (names, messages(req,'user')[-250:])
+        if role in ('Left','Right','Witness'):
+            expected={'Left':('gpt-6.1-terra','medium'),'Right':('gpt-6.2-sol','high'),'Witness':('gpt-6.2-sol','medium')}
+            assert (req['model'],req.get('reasoning_effort'))==expected[role], (role,req['model'],req.get('reasoning_effort'))
         self.seen.add(role)
         return self.children[role].send(req)
 

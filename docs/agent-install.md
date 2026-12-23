@@ -93,7 +93,7 @@ node "$SOURCE/scripts/omp/stage.mjs" --trust-parent "$AW_PACKAGE" "$HOME/Project
 
 The parent and eligible children must be user-owned with no group or other write permission. Hidden children, nested directories and outside symlink targets are not covered. A replaced directory does not inherit an old registration. To exclude a project, use `node "$SOURCE/scripts/omp/stage.mjs" --remove "$AW_PACKAGE" "$PROJECT"`. Keep unrelated or untrusted checkouts outside an approved parent.
 
-**Models and delegation:** the extension does not change your main model. `--config "$AW_PACKAGE/defaults.yml"` is optional. Map unavailable worker models through `task.agentModelOverrides`. Use [operator grants](../scripts/FACTORY.md#native-omp) only when required; tests and application drivers are separate permissions. Builder tests require Linux bubblewrap.
+**Models and delegation:** the [native roster](usage.md#native-model-routing) selects Astra High for main when available on the active provider and no main model was specified on the command line. Waterfall assigns worker models at dispatch, not from legacy aliases. OMP's default parent-effort cap limits the critic to High under a High parent. To allow the critic's XHigh request, launch with `--config "$AW_PACKAGE/defaults.yml"` or set `task.capEffortAtParent: false` in the applicable settings. This controls **all** child launches in that configuration, including outside Waterfall. Respect operator limits. Use [operator grants](../scripts/FACTORY.md#native-omp) only when required; tests and application drivers are separate permissions. Builder tests require Linux bubblewrap.
 
 **Upgrade or roll back:** stage a new directory, review its registrations and grants, test it and replace the old entry, never append a second release. Keep the previous directory until its workers finish. To undo, restore the old entry or remove only the new one, then reopen the session.
 
@@ -101,7 +101,7 @@ The parent and eligible children must be user-owned with no group or other write
 
 **Stock Pi:** use the [portable skill](manual-install.md) and invoke `/skill:architecture-waterfall`. The native overlay is not a self-contained Pi package. A stock install cannot be converted by pointing `pi -e` at `scripts/pi/`.
 
-**Existing native Waterfall:** resolve the existing loader's target to identify the active release. The following migration is for a compatible **Pi 1.11.0 efficiency release** with its existing managed install, `pi-subagents` and profiles. For earlier bases see [Pi staging and verification](../scripts/FACTORY.md#pi-staging-and-verification). Do not bypass compatibility checks.
+**Existing native Waterfall:** resolve the existing loader's target to identify the active release. The following migration installs Code Mode and native routing over a compatible **Pi 1.11.0 efficiency or pre-routing Code Mode release** with its existing managed install, `pi-subagents` and profiles. For earlier bases see [Pi staging and verification](../scripts/FACTORY.md#pi-staging-and-verification). Do not bypass compatibility checks.
 
 ```sh
 cd "$SOURCE"
@@ -110,6 +110,7 @@ DEST="$(dirname "$ACTIVE_RELEASE")/waterfall-codemode-v1"
 export AW_BINARY AW_EFFICIENCY_BASE="$ACTIVE_RELEASE"
 node scripts/pi/stage.mjs --codemode "$ACTIVE_RELEASE" "$AW_BINARY" "$DEST"
 python3 -B tests/pi/codemode_trial.py
+python3 -B tests/pi/routing_trial.py
 node tests/pi/boundaries.mjs
 ```
 

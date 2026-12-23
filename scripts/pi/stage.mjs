@@ -139,7 +139,8 @@ try {
     const staged = path.join(dest, 'aw-source');
     copy(source, staged);
     fs.accessSync(path.join(staged, 'PLANNING.md'), fs.constants.R_OK);
-    copy(path.join(staged, 'capabilities.mjs'), path.join(dest, 'factory/capabilities.mjs'));
+    for (const name of ['capabilities.mjs','routing.mjs'])
+      fs.copyFileSync(path.join(staged,name), path.join(dest,'factory',name));
     for (const name of ['monitor','widget','dialogue']) {
       const file = path.join(dest, 'factory', name + '.mjs');
       fs.copyFileSync(path.join(here, name + '.mjs'), file);
@@ -156,6 +157,15 @@ try {
   if (addRoles) {
     applyPatch('specialists.patch');
     copy(path.join(here, 'profiles'), path.join(dest, 'profiles'));
+  }
+  if (!upgrade) {
+    applyPatch('routing.patch');
+    const file = path.join(dest,'SKILL.md');
+    const current = fs.readFileSync(file,'utf8');
+    const start = heading(current,routing);
+    const roleTable = current.slice(heading(current,roles));
+    if (/\n#{1,3} /.test(roleTable)) throw Error('Reconcile additional local policy sections before upgrading');
+    fs.writeFileSync(file,current.slice(0,start)+policy.slice(heading(policy,routing))+'\n'+section(roles));
   }
   console.log(dest);
 } catch (e) {

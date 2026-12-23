@@ -97,6 +97,26 @@ The helper stores notes locally by canonical project directory, not in a shared 
 
 Native Pi Code Mode or OMP JS eval can filter one `aw_inspect` response. Without a code runtime, use the direct tool. No binding (`null`) is different from a checked empty list. Use direct host operations for approvals, assignments and acceptance checks. [Code examples and limits](../scripts/USAGE.md#code-mode-and-inspection)
 
+## Native model routing
+
+In active Waterfall projects, main plus eight workers are the available roles. Use the host's direct task tool with an explicit worker. Old profiles remain installed for sessions without Waterfall. A portable skill by itself cannot enforce these rules.
+
+| Responsibility | OMP | Pi | Preferred model and effort |
+| --- | --- | --- | --- |
+| Main | Current session | Current session | Astra 6.3 High |
+| Architecture | `aw-architect` | `astra` | Astra 6.3 High |
+| Scout | `aw-scout` | `luna` | Luna 6 Low |
+| Research and independent cross-checks | `aw-researcher` | `terra` | Terra 6.1 Medium; prefix the task with `[hard]` for Sol 6.2 High |
+| Implementation | `aw-builder` | `workflow-builder` | Terra 6.1 Medium |
+| Difficult implementation | `aw-complex-builder` | `workflow-complex-builder` | Sol 6.2 High |
+| Independent review | `aw-reviewer` | `sol` | Sol 6.2 High; prefer Astra after a Sol implementation |
+| Application testing | `aw-tester` | `workflow-tester` | Sol 6.2 Medium |
+| Architectural challenge | `aw-critic` | `workflow-critic` | Sol 6.2 XHigh, subject to host limits |
+
+A Pi profile name describes the assignment even when its model changes. Review routing considers builder assignments and direct file edits recorded on the session branch for the current goal. For work from another session or an external edit, start the review task with `[author:sol]`, `[author:terra]` or `[author:astra]`. It prefers an available model outside the known authors, trying Sol, Astra and Terra. If none is distinct, require a fresh non-author session anyway. Do not treat model diversity as independent-provider review.
+
+The native router uses the active provider, not arbitrary model names from a task. If an assigned model is unavailable, continue independent work instead of launching a legacy role. Host effort limits, explicit main selections and account availability still matter. Inspect the requested model and effort in host diagnostics, not just the profile name.
+
 ## Control delegated work
 
 Main handles the integration. A worker can return a proposal but cannot approve its own work. If optional workers are unavailable, authorized inline work should continue.

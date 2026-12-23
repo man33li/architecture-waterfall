@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { accessList, home, privateRead, saveProject, trustParent } from './service.mjs';
-import { mainModel, profile, roles } from './roles.mjs';
+import { profile, roles } from './roles.mjs';
+import { profileRoute } from '../routing.mjs';
 
 const usage = `node scripts/omp/stage.mjs AW_BINARY NEW_PACKAGE PROJECT [PROJECT...]
        node scripts/omp/stage.mjs --project PACKAGE PROJECT [PRIVATE_POLICY.json]
@@ -78,13 +79,14 @@ if (mode === '--trust-parent') {
     for (const project of projects) saveProject(dest, project, {});
     for (const name of ['package.json','index.js','service.mjs','memory.mjs','roles.mjs','evidence.mjs','planning.mjs',
       'coordination.mjs','workspace.mjs','tester.mjs']) fs.copyFileSync(path.join(home,name),path.join(dest,name));
-    fs.copyFileSync(path.join(home,'../capabilities.mjs'),path.join(dest,'capabilities.mjs'));
+    for (const file of ['capabilities.mjs','routing.mjs']) fs.copyFileSync(path.join(home,'..',file),path.join(dest,file));
     // Pure presentation functions, shared with Pi. No Pi host, loaders or dependencies.
     fs.copyFileSync(path.join(home,'../pi/widget.mjs'),path.join(dest,'widget.mjs'));
     fs.copyFileSync(path.join(src,'SKILL.md'),path.join(dest,'SKILL.md'));
     for (const name of ['PLANNING.md','FACTORY.md','USAGE.md']) fs.copyFileSync(path.join(home,'..',name),path.join(dest,name));
-    for (const name of Object.keys(roles)) fs.writeFileSync(path.join(dest,'agents',name+'.md'),profile(name));
-    fs.writeFileSync(path.join(dest,'defaults.yml'),`modelRoles:\n  default: ${mainModel}\ndefaultThinkingLevel: high\ntask:\n  isolation:\n    enabled: true\n    apply: false\n`);
+    const mainModel = profileRoute('main').join(':');
+    for (const name of Object.keys(roles)) fs.writeFileSync(path.join(dest,'agents',name+'.md'),profile(name,profileRoute(name.slice(3))));
+    fs.writeFileSync(path.join(dest,'defaults.yml'),`modelRoles:\n  default: ${mainModel}\ndefaultThinkingLevel: high\ntask:\n  capEffortAtParent: false\n  isolation:\n    enabled: true\n    apply: false\n`);
     const aw = path.join(dest,'bin/aw');
     fs.copyFileSync(binary, aw);
     fs.chmodSync(aw,0o700);

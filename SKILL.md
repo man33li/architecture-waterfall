@@ -59,7 +59,7 @@ Prefer these assignments when the host supports them. Respect explicit model cho
 | Tester: independent user journey and recovery | GPT-6.2 Sol | medium |
 | Architectural critic: challenge a consequential or disputed design | GPT-6.2 Sol | xhigh |
 
-Use the ordinary builder unless complexity warrants the specialist. Choose one writer per assignment. Use the critic when a disputed decision or repeated failure could invalidate the route, not as a mandatory approval. Use minimal effort for mechanical work and reserve max for exceptional unresolved problems. Never turn an advisor into a writer. If Sol implemented a risky change, prefer a fresh non-author Astra reviewer, not an authoring session. Critique does not replace acceptance review.
+Use the ordinary builder unless complexity warrants the specialist. Choose one writer per assignment. Use the critic when a disputed decision or repeated failure could invalidate the route, not as a mandatory approval. Use minimal effort for mechanical work and reserve max for exceptional unresolved problems. Cross-research is a second read-only research assignment, not another role. Use Terra Medium for bounded research and Sol High for difficult investigations. Never turn an advisor into a writer. If Sol implemented a risky change, prefer a fresh non-author Astra reviewer, not an authoring session. Critique does not replace acceptance review.
 
 ### Scale the team to the work
 
