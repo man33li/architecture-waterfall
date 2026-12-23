@@ -10,6 +10,7 @@ import { registerCoordination } from './coordination.mjs';
 import { registerTester } from './tester.mjs';
 import { alias, roles } from './roles.mjs';
 import { router } from './routing.mjs';
+import { registerSwarm } from './swarm.mjs';
 
 const key = 'architecture-waterfall.omp.v1';
 const privateTools = new Set([...roles['aw-builder'][0], ...roles['aw-tester'][0]]);
@@ -114,6 +115,8 @@ export default function waterfall(pi) {
   function monitor(ctx,detail) {
     const jobs = pending(ctx).filter(j => j.type === 'task');
     const out = lines(host.view,workers(ctx),detail);
+    const swarm = pool.summary(ctx);
+    if (swarm) out.push(swarm);
     if (host.held) out.push('Plan only · not an instruction to build');
     if (todo || jobs.length || detail) out.push([todo && `OMP todos ${todo}`, `Agent Hub (Alt+A) · ${jobs.length} active`].filter(Boolean).join('  |  '));
     if (detail) {
@@ -238,6 +241,7 @@ export default function waterfall(pi) {
           if (model) return {id:model.id,selector};
         }
       });
+      if (pool.changed(ctx)) return {block:true,reason:'Swarm objective changed before native dispatch'};
       if (role==='builder' || role==='complex-builder') routing.record(ctx,choice.id);
       if (choice.selector) return {model:choice.selector,note:`Waterfall ${role}: ${choice.selector}`};
     } catch (e) { return {block:true,reason:clean(e.message)}; }
@@ -261,6 +265,7 @@ export default function waterfall(pi) {
   });
   registerCoordination(pi,host);
   registerTester(pi,host);
+  const pool = registerSwarm(pi,host);
   pi.on('before_agent_start',(event,ctx) => {
     if (!isMain(ctx)) {
       if (Object.hasOwn(roles,ctx.agent.name) && registered(currentDirectory(ctx))) return {systemPrompt:[...event.systemPrompt,shared]};
@@ -302,6 +307,8 @@ export default function waterfall(pi) {
   pi.on('context',(event,ctx) => {
     if (!host.enabled(ctx) || !event.messages.length) return;
     const parts = [];
+    const active = pool.summary(ctx);
+    if (active) parts.push(active+' · Use aw_swarm status for ready jobs and returned proposals. Never count these as proof.');
     try {
       const notes = recall(host.root,host.query);
       if (notes) parts.push(notes);
@@ -394,7 +401,7 @@ export default function waterfall(pi) {
       return 'Approved scoped proposals for this project.';
     });
   command('aw-build','Continue an agreed plan in a fresh OMP session',async (_args,ctx)=>{
-    if (!ctx.isIdle() || ctx.hasPendingMessages() || pending(ctx).length || workers(ctx).length) throw Error('Finish active work before switching sessions');
+    if (!ctx.isIdle() || ctx.hasPendingMessages() || pending(ctx).length || pool.used(ctx) || workers(ctx).length) throw Error('Finish active work before switching sessions');
     const view = host.refresh(ctx);
     if (view?.planning?.state !== 'agreed' || view.phase !== 'Build') throw Error('Select an agreed plan in Build');
     const {run,revision} = view, root = host.root;

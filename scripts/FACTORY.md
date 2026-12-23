@@ -100,6 +100,20 @@ To add a checkout or replace its policy, from the source directory run `node scr
 
 The driver receives the absolute `AW_ARTIFACT` and the checkout as working directory. Return text or a PNG on stdout and exit nonzero on error. Do not let the worker select executable paths, arguments, display sessions or secrets.
 
+### Adaptive dispatch on OMP and Pi
+
+`aw_swarm` is a main-only scheduler, distinct from the private `aw swarm` reservation protocol. [Sizing and controls](../docs/usage.md#adaptive-swarms). For example:
+
+```json
+{"op":"start","size":"large","limit":4,"jobs":[
+  {"name":"Storage","role":"architect","lead":true,"task":"Split the persistence work"},
+  {"name":"UI","role":"architect","lead":true,"task":"Split the user interface work"},
+  {"name":"Recovery","role":"reviewer","lead":true,"task":"Plan independent recovery checks","after":["Storage","UI"]}
+]}
+```
+
+Launch the returned `ready` entries with the exact task including its tag. Translate role to native profile; on OMP also use the exact name. Prepare builder lanes separately. A lead returns a single `AW_SPLIT` line using its supplied identifier and a JSON list of leaf jobs. Inspect `{"op":"status"}` after native notifications. `{"op":"accept","name":"Storage"}` admits its validated proposal, not its tool permissions. Use `reject` for an unsuitable split or an unavailable queued assignment. Sibling `after` dependencies require explicit acceptance. Do not accept implementation work until integrated and checked. `{"op":"close"}` drops an idle queue, including unstarted jobs. Replan if the objective revision changed. Never include secrets in briefs; native session history stores the queue.
+
 ### Disposable OMP trials
 
 From the source checkout, after building the helper:
@@ -110,6 +124,8 @@ python3 -B tests/omp/automatic.py
 python3 -B tests/omp/routing.py
 python3 -B tests/omp/journey.py
 python3 -B tests/omp/workers.py
+node --test tests/fanout.mjs
+python3 -B tests/omp/swarm.py
 python3 -B tests/omp/terminal.py
 ```
 
@@ -117,7 +133,7 @@ The transport uses the real standalone `omp`, disposable homes and a loopback mo
 
 ## Pi staging and verification
 
-For the **native role update** to a compatible Pi 1.11.0 efficiency, Code Mode or 641e8c81f8 routing release, resolve the current loader's release directory as `ACTIVE_RELEASE`. From this source checkout, set `DEST` to a fresh private sibling path outside discovery. Use the existing profile, not a second workflow. Build, stage and exercise against disposable state:
+For the **adaptive swarm update** to a compatible Pi 1.11.0 efficiency, Code Mode, 641e8c81f8 routing or 6b9d4720ad native release, resolve the current loader's release directory as `ACTIVE_RELEASE`. From this source checkout, set `DEST` to a fresh private sibling path outside discovery. Use the existing profile, not a second workflow. Build, stage and exercise against disposable state:
 
 ```sh
 cargo build --locked --release --manifest-path scripts/Cargo.toml
@@ -125,6 +141,7 @@ export AW_BINARY="$PWD/scripts/target/release/aw" AW_EFFICIENCY_BASE="$ACTIVE_RE
 node scripts/pi/stage.mjs --codemode "$ACTIVE_RELEASE" "$AW_BINARY" "$DEST"
 python3 -B tests/pi/codemode_trial.py
 python3 -B tests/pi/routing_trial.py
+python3 -B tests/pi/swarm_trial.py
 node tests/pi/boundaries.mjs
 ```
 

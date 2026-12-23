@@ -62,12 +62,12 @@ def interact(host, master):
     run = re.search(r'"run"\s*:\s*"([0-9a-f-]{36})"', result)
     assert run, result
     enter('/aw-status')
-    expect('Run: ' + run[1], 'Goal: ' + PLAN['goal'], 'OMP todos 1/1')
+    expect('Run: ' + run[1], 'Goal: ' + PLAN['goal'], 'OMP todos 1/1','Swarm small','0/2 active')
     enter('/aw-records')
     expect('# PRD', PLAN['goal'], '# TRD', PLAN['design'])
     enter('/exit')
     expect()
-    assert len(host.requests) == 6, 'Slash commands must not call the model'
+    assert len(host.requests) == 7, 'Slash commands must not call the model'
 
 
 def main():
@@ -75,7 +75,9 @@ def main():
                     call('todo', {'op':'init','items':['Prepare greeting']}),
                     call('write', {'path': PLAN['artifact'], 'content': 'Hello\n'}),
                     call('todo', {'op':'done','task':'Prepare greeting'}),
-                    call('bash', {'command': PLAN['checks'][0]}), text(DONE)])
+                    call('bash', {'command': PLAN['checks'][0]}),
+                    call('aw_swarm', {'op':'start','size':'small','limit':2,'jobs':[
+                        {'name':'Inspect','role':'reviewer','task':'Check greeting output'}]}), text(DONE)])
     with Host(lambda req: next(replies),configured=True) as host:
         master, slave = pty.openpty()
         with os.fdopen(master, 'rb+', buffering=0) as tty, os.fdopen(slave, 'rb+', buffering=0) as display:

@@ -79,6 +79,9 @@ def journey(project):
         assert 'greeting-ok' in result, result
         state = json.loads((yield STATUS))
         assert state['phase'] == 'Proven' and state['passed'] == [0], state
+    swarm = json.loads((yield 'aw_swarm', {'op':'start','size':'small','limit':2,'jobs':[
+        {'name':'Inspect','role':'reviewer','task':'Check greeting output'}]}))
+    assert swarm['active']==0 and swarm['limit']==2, swarm
     yield FINISH
     raise AssertionError('Unexpected model request after proof')
 
@@ -157,7 +160,7 @@ def delivery(enter, expect, _press):
     enter(PROMPT)
     expect(FINISH)
     enter('/aw-status')
-    expect('Proven')
+    expect('Proven','Swarm small','0/2 active')
     enter('/aw-records')
     expect('PRD', PLAN['goal'], 'TRD', PLAN['design'], 'ADR', PLAN['decisions'][0]['decision'])
 

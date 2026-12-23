@@ -102,7 +102,7 @@ The parent and eligible children must be user-owned with no group or other write
 
 **Stock Pi:** use the [portable skill](manual-install.md) and invoke `/skill:architecture-waterfall`. The native overlay is not a self-contained Pi package. A stock install cannot be converted by pointing `pi -e` at `scripts/pi/`.
 
-**Existing native Waterfall:** resolve the existing loader's target to identify the active release. The following migration installs native role selection over a compatible **Pi 1.11.0 efficiency, Code Mode or 641e8c81f8 routing release** with its existing managed install, `pi-subagents` 0.91.0 and profiles. Keep custom loader logic; change only the import path. For earlier bases see [Pi staging and verification](../scripts/FACTORY.md#pi-staging-and-verification). Do not bypass compatibility checks.
+**Existing native Waterfall:** resolve the existing loader's target to identify the active release. This migration adds [adaptive swarms](usage.md#adaptive-swarms) and native role selection to a compatible **Pi 1.11.0 efficiency, Code Mode, 641e8c81f8 routing or 6b9d4720ad native release** with its existing managed install, `pi-subagents` 0.91.0 and profiles. Keep custom loader logic; change only the import path. For earlier bases see [Pi staging and verification](../scripts/FACTORY.md#pi-staging-and-verification). Do not bypass compatibility checks.
 
 ```sh
 cd "$SOURCE"
@@ -112,6 +112,7 @@ export AW_BINARY AW_EFFICIENCY_BASE="$ACTIVE_RELEASE"
 node scripts/pi/stage.mjs --codemode "$ACTIVE_RELEASE" "$AW_BINARY" "$DEST"
 python3 -B tests/pi/codemode_trial.py
 python3 -B tests/pi/routing_trial.py
+python3 -B tests/pi/swarm_trial.py
 node tests/pi/boundaries.mjs
 ```
 

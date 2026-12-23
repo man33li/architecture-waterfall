@@ -121,6 +121,29 @@ These are starting assignments. **The host owns the model and effort**; the exte
 
 **Dynamic assignments:** `[hard]` on a research task borrows the complex builder role's native selector, never its tools. A review uses the configured reviewer unless unavailable or among the recorded authors, then tries the architect and researcher settings. OMP borrows `aw_complex_builder`, `aw_architect` and `aw_researcher` from Roles, not per-agent exceptions for another worker. Change a role, not `task.agentModelOverrides`, to affect both ordinary and borrowed assignments. Pi uses effective native profile settings. For earlier work or external edits, prefix the review with `[author:MODEL_ID]` using the model ID without its provider. A different model is preferred, but a fresh non-author is always required. Host budgets, availability, project settings and retry policies still apply.
 
+## Adaptive swarms
+
+With the native swarm release active, try:
+
+> Split the importer and the CLI into separate branches. Keep at most four workers active across both. Have an independent lead plan recovery checks. Review the integrated result before signing off.
+
+Main picks a size by complexity and the number of independent outcomes. It can lower the limit for a smaller budget. These are admission ceilings, not targets or measured throughput.
+
+| Scope | OMP | Pi |
+| --- | ---: | ---: |
+| Trivial, inline | 0 | 0 |
+| Small feature | 3 | 3 |
+| Medium feature | 6 | 6 |
+| Large subsystem | 12 | 12 |
+| Application | 20 | 20 |
+| Read-only investigation | 32 | 20 |
+
+`/aw-status` shows active slots and returns awaiting review. Main uses `aw_swarm` to start one queue per native session, inspect readiness, accept or reject individual returns, and close when idle. Direct work without a queue uses a six-slot ceiling. Stricter native settings still apply. Other sessions and hosts have separate budgets.
+
+A subsystem architect or verification lead can propose one level of leaves. Main reviews the split and launches the exact ready tasks through OMP `task` or individual Pi `subagent` calls. No recursive tool access. All branches, including their leads, share the limit and a maximum of 64 planned jobs. A dependency on a lead waits for its leaves too. Read-only investigations omit leads and writers. An approved split does not grant a builder lane, test driver or release permission.
+
+A failed or rejected assignment leaves its dependents waiting. Continue unrelated work. Close an idle queue and replan rather than repeating a denial. Closing is not cancellation: use native job controls and wait for termination. Unknown retirement holds the affected slot; check Agent Hub or Pi Fleet and reconcile worker ownership before reassigning. A scheduling decision never proves a product criterion.
+
 ## Control delegated work
 
 Main handles the integration. A worker can return a proposal but cannot approve its own work. If optional workers are unavailable, authorized inline work should continue.

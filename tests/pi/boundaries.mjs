@@ -19,6 +19,7 @@ try {
     [`${home}/.local/share/pi-architecture-waterfall/releases/standing-delegation-v1`];
   execFileSync(process.execPath,[stage,...source,process.env.AW_BINARY,runtime]);
   Object.assign(process.env,{HOME:tmp,PI_CODING_AGENT_DIR:tmp+'/agent',PI_WORKFLOW_LANES:tmp+'/lanes',XDG_STATE_HOME:tmp+'/state',JITI_FS_CACHE:'false',PI_OFFLINE:'1'});
+  process.env.PI_SUBAGENTS_TEMP_ROOT=tmp+'/runs';
   const {loadExtensions} = await sdk('extensions/loader');
   const {SessionManager} = await sdk('session-manager');
   const {ExtensionRunner} = await sdk('extensions/runner');
@@ -83,8 +84,77 @@ try {
   await call('aw_progress',{op:'fix',reason:'New handoff'});
   assert.ok(!(await settle()).continue);
   await begin();
+  const swarm=await call('aw_swarm',{op:'start',size:'small',jobs:[{name:'Read',role:'scout',task:'Read a'}]});
   const update=cli('flow',{op:'plan',run:first.run,...plan,criteria:['Value is NO'],checks:['grep -qx NO a']});
   assert.equal(update.status,0,update.stderr);
+  assert.equal((await call('aw_swarm',{op:'status'})).stale,true);
+  const old=await runner.emitToolCall(pre('subagent',{agent:'luna',task:swarm.ready[0].task,async:true}));
+  assert.ok(old.block && old.reason.includes('objective changed'),old.reason);
+  await call('aw_swarm',{op:'close'});
+  assert.equal((await call('aw_swarm',{op:'status'})).planned,false);
+  const {registerSwarm}=await import(pathToFileURL(path.join(runtime,'factory/swarm.mjs')));
+  const {EventEmitter}=await import('node:events');
+  const session=runner.createToolContext('retirement');
+  const events=new EventEmitter();
+  const adapter=()=>registerSwarm({events,on:(name,fn)=>events.on(name,fn),registerTool(){},
+    appendEntry:(name,data)=>sm.appendCustomEntry(name,data)},()=>true,()=>1);
+  const pool=adapter();
+  const wave=pool.control(session,{op:'start',size:'small',limit:1,jobs:[
+    {name:'Scout',role:'scout',task:'Check a'},{name:'Follow',role:'scout',task:'Verify',after:['Scout']} ]});
+  pool.reserve(session,'logical',wave.ready);
+  const receipt={version:1,runId:'native-run',runnerProcessInstanceId:'instance',state:'pending'};
+  const save=proof=>fs.writeFileSync(tmp+'/process-terminal.json',JSON.stringify(proof));
+  save(receipt);
+  events.emit('subagent:async-started',{id:receipt.runId,toolCallId:'logical',asyncDir:tmp});
+  events.emit('subagent:async-complete',{runId:receipt.runId,state:'complete',success:true});
+  events.emit('subagent:process-terminal',{...receipt,state:'observed',runnerProcessInstanceId:'other'});
+  assert.equal(pool.control(session,{op:'status'}).active,1);
+  events.emit('subagent:process-terminal',{...receipt,state:'observed'});
+  const leaf=pool.control(session,{op:'accept',name:'Scout'}).ready;
+  pool.reserve(session,'next',leaf);
+  events.emit('subagent:async-started',{id:'other-run',toolCallId:'next',asyncDir:tmp});
+  events.removeAllListeners();
+  const restored=adapter();
+  events.emit('session_start',{},session);
+  assert.equal(restored.control(session,{op:'status'}).active,1);
+  events.emit('tool_result',{toolName:'subagent_status',details:{runId:'other-run',
+    lifecycleStatus:{processTerminal:{...receipt,runId:'other-run',state:'observed'}}}});
+  assert.equal(restored.control(session,{op:'status'}).jobs[1].state,'failed');
+  restored.control(session,{op:'close'});
+  const interrupted=restored.control(session,{op:'start',size:'small',limit:1,jobs:[
+    {name:'Missing',role:'scout',task:'Not launched'},{name:'Other',role:'scout',task:'Independent'}]});
+  events.emit('tool_call',pre('subagent',{agent:'luna',task:interrupted.ready[0].task}),session);
+  assert.equal(restored.control(session,{op:'status'}).active,1);
+  events.removeAllListeners();
+  const restarted=adapter();
+  events.emit('session_start',{},session);
+  const available=restarted.control(session,{op:'status'});
+  assert.equal(available.active,0);
+  assert.deepEqual(available.ready.map(j=>j.name),['Other']);
+  restarted.control(session,{op:'close'});
+  const detached=restarted.control(session,{op:'start',size:'small',jobs:[{name:'Live',role:'scout',task:'Inspect'}]});
+  const launch=pre('subagent',{agent:'luna',task:detached.ready[0].task});
+  events.emit('tool_call',launch,session);
+  const runId='00909090-0000-4000-9000-000000000123';
+  const older='00909090-0000-4000-9000-000000000122';
+  for (const [id,instance] of [[older,'older-instance'],[runId,receipt.runnerProcessInstanceId]]) {
+    const dir=tmp+'/runs/async-subagent-runs/'+id;
+    fs.mkdirSync(dir,{recursive:true});
+    fs.writeFileSync(dir+'/status.json',JSON.stringify({runId:id,sessionId:sm.getSessionId(),toolCallId:launch.toolCallId}));
+    fs.writeFileSync(dir+'/process-terminal.json',JSON.stringify({...receipt,runId:id,runnerProcessInstanceId:instance}));
+  }
+  events.removeAllListeners();
+  const detachedRecovery=adapter();
+  events.emit('session_start',{},session);
+  const report=(runId,runnerProcessInstanceId)=>events.emit('tool_result',{toolName:'subagent_status',
+    details:{runId,toolCallId:launch.toolCallId,lifecycleStatus:{
+      processTerminal:{...receipt,runId,runnerProcessInstanceId,state:'observed'}}}});
+  report(older,'older-instance');
+  report(runId,'older-instance');
+  assert.equal(detachedRecovery.control(session,{op:'status'}).active,1);
+  report(runId,receipt.runnerProcessInstanceId);
+  assert.equal(detachedRecovery.control(session,{op:'close'}).active,0);
+  console.log('Swarm rejects stale revision, mismatched retirement and lost-result acceptance');
   const stale = pre('bash',{command:plan.checks[0]});
   await runner.emitToolCall(stale);
   execFileSync('sh',['-c',stale.input.command],{cwd:project});

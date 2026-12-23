@@ -134,7 +134,10 @@ class Provider(BaseHTTPRequestHandler):
             fixture.events.put(error)
             call = None
         delta = {'role': 'assistant'}
-        if call:
+        if isinstance(call,str):
+            delta['content']=call
+            call=None
+        elif call:
             ident, name, args = call
             delta['tool_calls'] = [dict(index=0, id=ident, type='function',
                                         function=dict(name=name, arguments=json.dumps(args)))]
@@ -190,7 +193,7 @@ class RPC:
             self.send(type='extension_ui_response', id=event['id'], confirmed=True)
         return event
 
-    def tool(self, name, *, expected_error=None, **args):
+    def tool(self, name, /, *, expected_error=None, **args):
         ident = f'call_trial_{next(self.ids):03d}'
         self.fixture.pending = (ident, name, args)
         self.send(type='prompt', id=ident, message=ident, streamingBehavior='followUp')

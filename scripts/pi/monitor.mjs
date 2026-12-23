@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { request, clean } from './service.mjs';
 import { router } from './routing.mjs';
+import { registerSwarm } from './swarm.mjs';
 import { checkPreflight, piRoles, resolveProfile } from './roles.mjs';
 import { inputSchema, outputSchema, inspectArgs, inspectDescription } from './capabilities.mjs';
 import { holdInline, rejectSecrets, rejectedLaunch, releaseRetired, sweep } from './coordination.mjs';
@@ -54,7 +55,7 @@ export function registerFactory(pi) {
   const flow = (op, data = {}, target = run) => request(root, 'flow', { ...data, op, run: target });
   const swarm = (ctx, op, data = {}) => request(root, 'swarm', { ...data, op, run: session(ctx) });
   const draw = ctx => {
-    if (ctx.hasUI) ctx.ui.setWidget(key, hidden || !trusted(ctx) ? undefined : lines(view, workers));
+    if (ctx.hasUI) ctx.ui.setWidget(key, hidden || !trusted(ctx) ? undefined : display(ctx,false));
   };
   function refresh(ctx, { checkRetirement = false } = {}) {
     if (!trusted(ctx)) return;
@@ -97,6 +98,13 @@ export function registerFactory(pi) {
   pi.on('session_start', start);
   pi.on('session_tree', start);
   const main = process.env.PI_SUBAGENT_CHILD !== '1';
+  const pool = main && registerSwarm(pi,trusted,()=>JSON.stringify([root,run,run ? flow('status').revision : null]));
+  function display(ctx,detail) {
+    const out = lines(view,workers,detail);
+    const active = pool && pool.summary(ctx);
+    if (active) out.push(active);
+    return out;
+  }
   const routing = router(pi,ctx=>main && trusted(ctx),()=>run);
   pi.on('session_shutdown', (_e, ctx) => {
     epoch++; userTurn = false;
@@ -367,7 +375,7 @@ export function registerFactory(pi) {
     async handler(_args, ctx) {
       if (!trusted(ctx) || !ctx.isIdle() || ctx.hasPendingMessages()) throw Error('Use an idle trusted session');
       refresh(ctx, {checkRetirement:true});
-      if (view?.planning?.state !== 'agreed' || view.phase !== 'Build' || workers.length)
+      if (view?.planning?.state !== 'agreed' || view.phase !== 'Build' || workers.length || pool && pool.used(ctx))
         throw Error('Select an agreed Build plan and finish active lanes before switching sessions');
       const id = run, revision = view.revision, project = root;
       await ctx.newSession({
@@ -397,7 +405,7 @@ export function registerFactory(pi) {
             hidden = args.trim() === 'off';
           }
           refresh(ctx, { checkRetirement:true });
-          if (name === 'aw-status') ctx.ui.notify(lines(view,workers,true).join('\n'));
+          if (name === 'aw-status') ctx.ui.notify(display(ctx,true).join('\n'));
           if (name === 'aw-records') {
             const data = run ? flow('records').markdown : 'No active product plan';
             const safe = data.replace(/[^\P{C}\n]/gu, '');
@@ -418,6 +426,7 @@ export function registerFactory(pi) {
         const profile = await resolveProfile(pi,ctx,candidate,role==='reviewer' && candidate!==role);
         if (profile) return {id:profile.id,selector:candidate===role ? undefined : profile.selector};
       });
+      if (pool && pool.changed(ctx)) throw Error('Swarm objective changed during role selection');
       return () => {
         if (choice.selector) call.model = choice.selector;
         if (writer) routing.record(ctx,choice.id);

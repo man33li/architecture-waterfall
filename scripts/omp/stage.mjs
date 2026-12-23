@@ -77,8 +77,8 @@ if (mode === '--trust-parent') {
     for (const dir of ['agents','bin','projects','witnesses']) fs.mkdirSync(path.join(dest,dir));
     for (const project of projects) saveProject(dest, project, {});
     for (const name of ['package.json','index.js','service.mjs','memory.mjs','roles.mjs','evidence.mjs','planning.mjs',
-      'coordination.mjs','workspace.mjs','tester.mjs']) fs.copyFileSync(path.join(home,name),path.join(dest,name));
-    for (const file of ['capabilities.mjs','routing.mjs']) fs.copyFileSync(path.join(home,'..',file),path.join(dest,file));
+      'coordination.mjs','workspace.mjs','tester.mjs','swarm.mjs']) fs.copyFileSync(path.join(home,name),path.join(dest,name));
+    for (const file of ['capabilities.mjs','routing.mjs','fanout.mjs']) fs.copyFileSync(path.join(home,'..',file),path.join(dest,file));
     // Pure presentation functions, shared with Pi. No Pi host, loaders or dependencies.
     fs.copyFileSync(path.join(home,'../pi/widget.mjs'),path.join(dest,'widget.mjs'));
     fs.copyFileSync(path.join(src,'SKILL.md'),path.join(dest,'SKILL.md'));

@@ -37,10 +37,19 @@ const routed = {
   'factory/routing.mjs':'2ef2270550f5538b64e751abf3c510685fad56a295e26250eeeb3ce48984cbf0',
 };
 
+const native = {
+  ...routed,
+  'native-host.mjs':'cba15fa96671e9f575f9b781abd88275f83a1dce76716bc2aac25267038011ff',
+  'factory/monitor.mjs':'d3aa1376542e67608126e88aa1c3fb703086580fbd346294fb2635044ce50e9a',
+  'factory/roles.mjs':'bcbc466c0424bfcbd32d0ebf3ae68e221bb8b0f83b1583b346b372fcdbde5bc9',
+  'factory/routing.mjs':'7aea7ee0d70629674681407041c2b1b1e5ee24a3fd3e460203badfce107d31d4',
+};
+
 export function checkRoles(root, codemode) {
   const prior = fs.existsSync(path.join(root, 'factory/capabilities.mjs'));
   const routing = fs.existsSync(path.join(root,'factory/routing.mjs'));
-  const expectedFiles = !codemode ? roles : routing ? routed : prior ? codeMode : efficiency;
+  const nativeRoles = fs.existsSync(path.join(root,'factory/roles.mjs'));
+  const expectedFiles = !codemode ? roles : nativeRoles ? native : routing ? routed : prior ? codeMode : efficiency;
   for (const [file, expected] of Object.entries(expectedFiles)) {
     const bytes = fs.readFileSync(path.join(root, file));
     if (createHash('sha256').update(bytes).digest('hex') !== expected)
@@ -59,5 +68,5 @@ export function checkRoles(root, codemode) {
   const bridge = fs.readFileSync(path.join(root, 'factory/pi-path-api.mjs'), 'utf8');
   if (bridge !== `export { readCandidates, resolveToCwd } from ${JSON.stringify(api)};\n`)
     throw Error('Unexpected Pi path API bridge in roles release');
-  return routing;
+  return nativeRoles ? 'native' : routing ? 'routed' : 'legacy';
 }
