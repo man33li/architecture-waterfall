@@ -1,0 +1,111 @@
+# Use Architecture Waterfall
+
+[Overview](../README.md) · [Manual installation](manual-install.md) · [Agent and harness setup](agent-install.md)
+
+Start in the project root. With a native integration active, ask for the outcome in ordinary language. With a portable skill, invoke it first. You do not need to write a specification, name workers or run the tracker yourself.
+
+## First task
+
+Try this in a project with a CLI that already exports JSON:
+
+> Add CSV export to the packaged command. Keep the current JSON behavior, including when no format is specified. A field can contain commas, quotes or newlines. Show the output from the packaged CLI, not just a unit-test result. Don't release it.
+
+A useful request names the **entry point**, what must **stay true**, how to **observe success**, and any **limits on action**. If the repository already specifies those details, let the agent find them.
+
+| Phase | What you should see in this example |
+| --- | --- |
+| Plan | The agent finds the command and existing options. It asks about a public format choice only if the contract leaves it open. |
+| Build | It connects the option to the exporter and packages the command. For large exports it considers streaming rows rather than retaining the entire file. |
+| Verify | It runs the packaged CLI, reads CSV back with an independent parser, compares exact values and checks the old JSON path. A command that exits successfully but loses a quoted field fails. |
+
+The final answer should tell you **what you can run**, where to find it, which checks passed and what remains unverified. If you asked for a performance improvement, look for comparable measurements of equivalent work, not just a faster-looking algorithm.
+
+## Starting the workflow
+
+| Installation | What to do |
+| --- | --- |
+| Native OMP or Pi | Start normally in a trusted project. `/aw-status` shows the current goal or Idle. |
+| Portable OMP | Ask it to read `skill://architecture-waterfall` and apply it to your request. |
+| Portable Pi | `/skill:architecture-waterfall` followed by the task |
+| Codex | Mention `$architecture-waterfall` in your request. |
+| Claude Code | `/architecture-waterfall` followed by the task |
+| Prime Agent or another host | Load the skill using the [host setup guide](agent-install.md), or give it the path to `SKILL.md`. |
+
+A portable skill gives instructions. It does not install slash commands for tracking, approve workers or collect results automatically. MCP adds inspection only.
+
+## Choose how much planning you need
+
+### A small fix
+
+> Correct the misspelled option in the CLI help. Don't rename the option. Check the actual help output.
+
+Expect a direct change and a focused check. There is no requirement to open a tracked plan for routine work.
+
+### An idea that needs decisions
+
+> Plan only. I want a prayer alarm that supports reminders before or after each prayer. I haven't decided how a shared offset should interact with custom reminders. Show me alternatives and failure cases. Don't edit files yet.
+
+A useful question is: **If I change the shared offset, should a custom Fajr reminder move too?** That changes what the app does. The agent should investigate platform facts itself and recommend a choice with a concrete tradeoff. Review the resulting brief, correct it or defer. A deferred choice does not authorize implementation. See [collaborative planning](../scripts/PLANNING.md).
+
+### From an agreed plan to delivery
+
+> Implement the agreed plan in this session. Keep custom reminders unchanged when the shared offset changes. Check the prior behavior after a failed save. Build the package, but do not install it on my device.
+
+If a device is unavailable, packaging and permitted automated checks can still proceed. Notification behavior on a real device remains open. If a proposed design proves wrong, revisit that decision rather than repeating the whole interview.
+
+## Follow progress and resume
+
+Native OMP and Pi expose these commands:
+
+| Command | Use it when… |
+| --- | --- |
+| `/aw-status` | You want the current goal, next action, workers, blockers and recorded checks. |
+| `/aw-records` | You want to read the product requirements, technical plan and decisions derived from that goal. |
+| `/aw-widget off` or `/aw-widget on` | You want to hide or restore the display without abandoning the run. |
+| `/aw-build` | You deliberately want a **new** delivery conversation from an agreed Build plan. Finish active worker assignments first. |
+
+To **keep the same chat**, close the old process, return to the same project and profile, and use a normal resume command instead:
+
+| Intent | OMP | Pi |
+| --- | --- | --- |
+| Continue the latest session | `omp --continue` | `pi --continue` |
+| Select a saved conversation | `omp --resume` | `pi --resume` |
+| Open a known session | `omp --resume ID` | `pi --session ID` |
+| Start once without discovered extensions | `omp --no-extensions` | `pi --no-extensions` |
+
+These assume you configured automatic loading. Don't combine an opt-out with an explicit extension path. OMP and Pi do not exchange chat transcripts. A new chat may list open goals from earlier sessions in the same checkout without selecting one. If `/aw-status` shows Idle, try:
+
+> Show the open Waterfall goals in this checkout. Reopen only the one for CSV export. Recheck the current artifact and continue from the first unmet requirement. If none matches, tell me before starting a different goal.
+
+## Read the evidence
+
+- **Idle:** no selected run. Normal for a small fix or a chat that predates tracking.
+- **Plan:** a choice, correction or design question is open.
+- **Build:** work remains, or the candidate needs to be assembled or pinned again.
+- **Verify:** check the integrated result. Missing access or a missing observation is not a pass.
+- **Proven:** the recorded checks passed for the tracked candidate. Check that they cover the actual request. This label does **not** grant release authority or establish independent review.
+
+If the implementation fails a check, the agent should fix it and recheck. If a changed input invalidates proof, expect Build again. For risky work, ask which non-author reviewed the candidate and which assertion would fail for a plausible bug.
+
+## Use memory and Code Mode
+
+> Remember that old clients depend on JSON being the default. Bind that decision to the CLI option definition and its compatibility test. Revisit it if the public contract changes.
+
+The helper stores notes locally by canonical project directory, not in a shared transcript. Changed evidence files cause notes to be withheld. Keep secrets and personal information out of the unencrypted store.
+
+> Show only the unresolved manual checks and workers whose inputs changed. Don't paste the full plan.
+
+Native Pi Code Mode or OMP JS eval can filter one `aw_inspect` response. Without a code runtime, use the direct tool. No binding (`null`) is different from a checked empty list. Use direct host operations for approvals, assignments and acceptance checks. [Code examples and limits](../scripts/USAGE.md#code-mode-and-inspection)
+
+## Control delegated work
+
+Main handles the integration. A worker can return a proposal but cannot approve its own work. If optional workers are unavailable, authorized inline work should continue.
+
+| Action | OMP | Pi with the native worker policy |
+| --- | --- | --- |
+| Inspect worker controls | `/aw-builders` and `Alt+A` | `/workflow-status` and `/builder-policy` |
+| Pause new builder launches | `/aw-builders off` | `/builders off` |
+| Resume eligible launches | `/aw-builders on` | `/builders on` |
+| Revoke the standing builder grant | `/aw-builders revoke` | `/builder-policy revoke` |
+
+Pausing launches does not terminate running workers. Enabling launches does not create a grant. Application drivers and permission to publish are separate. See [tracking and permissions](../scripts/FACTORY.md) before granting either edits or test execution.
