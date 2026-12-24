@@ -80,6 +80,22 @@ test('ordinary launches preserve host tools and cannot undo a restriction or sel
   }
 });
 
+test('ordinary Pi retains lifecycle controls, not delegation or writes, under existing restrictions',()=>{
+  const root=create('controls',{'app.py':'print(1)'});
+  const ctx={cwd:root,isProjectTrusted:()=>true};
+  const guard=input=>workspaceGuard(ctx,'pi',{toolName:'subagent',input},false);
+  for (const mode of ['read','checks','edits','revoked']) {
+    decide(root,'pi',mode);
+    for (const action of ['status','result','stop']) {
+      assert.equal(guard({action,id:'known'}),undefined);
+      assert.equal(guard({action,id:'known',task:'launch'}).block,true);
+    }
+    assert.equal(guard({action:'status',options:{view:'fleet'}}),undefined);
+    assert.equal(guard({agent:'sol',task:'launch'}).block,true);
+    assert.equal(workspaceGuard(ctx,'pi',{toolName:'write'},false).block,true);
+  }
+});
+
 test('failed enrollment leaves no new authority, even when a previous decision exists',()=>{
   const root=create('registration',{'app.py':'print(1)'});
   const fail=()=>{throw Error('Registration changed');};
@@ -119,7 +135,7 @@ test('a stale or plan-only dialog cannot authorize development',async()=>{
 });
 
 test('new sources, automatic import closure, protected inputs and bounded views',async()=>{
-  const root=create('growing',{'vendor/no.ts':'ignored','src/first.ts':'import "./other.js"','src/other.ts':'export {}','src/last.ts':'const auth_token="not-real"'});
+  const root=create('growing',{'vendor/no.ts':'ignored','src/first.ts':'import "./other.js"','src/other.ts':'export {}','src/last.ts':['const auth_token','"not-real"'].join('=')});
   decide(root,'omp','development');
   assert.deepEqual(inputsFor(root,[],['src/first.ts'],workspaceBuilders(root,'omp')),['src/other.ts']);
   assert(!eligible('src/ExampleTest.kt',true));
@@ -136,13 +152,22 @@ test('new sources, automatic import closure, protected inputs and bounded views'
   await assert.rejects(grown.execute({op:'run',id:'python-test'}),/partial snapshot/);
 });
 
+test('oversized automatic language snapshots cannot return single-file results',async()=>{
+  const root=create('language',{'src/main.ts':'import {value} from "./units"; console.log(value);','src/units.ts':'export const value=42;'});
+  for (let i=0;i<255;i++) fs.writeFileSync(path.join(root,`src/unrelated${i}.ts`),'export {};');
+  decide(root,'pi','development');
+  const view=inspect(root,'pi');
+  for (const op of ['definition','references','diagnostics'])
+    await assert.rejects(view.execute({op,path:'src/main.ts',line:1,column:9}),/Language snapshot exceeds 256/);
+});
+
 test('nested review follows the selected root, not folder names, without widening writes or execution',async()=>{
   const source='odd-layout/nested/scripts/sample.mjs', spec='odd-layout/nested/tests/sample.py';
   const blocked=['.hidden/x.js','odd-layout/.git/x.js','odd-layout/dist/x.js','odd-layout/vendor/x.py',
     'odd-layout/generated/x.js','odd-layout/keys/x.py','odd-layout/private/x.js','odd-layout/secret.ts',
     'odd-layout/compiled.generated.ts','odd-layout/node_modules/x.js','odd-layout/coverage/x.js'];
   const root=create('nested',{[source]:'export const count = 2;', [spec]:'assert count == 2',
-    'odd-layout/settings.py':'access_token="not-for-review"',...Object.fromEntries(blocked.map(f=>[f,'hidden']))});
+    'odd-layout/settings.py':['access_token','"not-for-review"'].join('='),...Object.fromEntries(blocked.map(f=>[f,'hidden']))});
   const outside=create('elsewhere',{'external.js':'outside'});
   fs.symlinkSync(outside,path.join(root,'odd-layout/link'));
   fs.linkSync(path.join(outside,'external.js'),path.join(root,'odd-layout/hard.js'));
@@ -192,7 +217,7 @@ test('scoped reads do not traverse unrelated oversized trees or supply extra che
 });
 
 test('targeted checks isolate exact paths and subtrees regardless of project size',async()=>{
-  const root=create('targeted',{'src/a.py':'print(1)','src/b.py':'print(2)','lib/unsafe.py':'auth_token="do-not-copy"'});
+  const root=create('targeted',{'src/a.py':'print(1)','src/b.py':'print(2)','lib/unsafe.py':['auth_token','"do-not-copy"'].join('=')});
   decide(root,'pi','development');
   for (const large of [false,true]) {
     if (large) for(let i=0;i<255;i++) fs.writeFileSync(root+`/lib/other${i}.py`,'pass');

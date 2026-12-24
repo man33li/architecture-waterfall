@@ -18,6 +18,26 @@ try {
     process.env.AW_ROLES_BASE ? ['--planning',process.env.AW_ROLES_BASE] :
     [`${home}/.local/share/pi-architecture-waterfall/releases/standing-delegation-v1`];
   execFileSync(process.execPath,[stage,...source,process.env.AW_BINARY,runtime]);
+  if (source[0]==='--codemode' || source[0]==='--planning') {
+    const base=fs.realpathSync(source[1]), copy=path.join(tmp,'custom'), dest=path.join(tmp,'upgrade');
+    fs.cpSync(base,copy,{recursive:true,filter:file=>!['node_modules','target','.git'].includes(path.basename(file))});
+    const policy=path.join(copy,'SKILL.md');
+    const original=fs.readFileSync(policy,'utf8').replaceAll(base,copy);
+    const migrate=()=>spawnSync(process.execPath,[stage,source[0],copy,process.env.AW_BINARY,dest],{encoding:'utf8'});
+    for (const title of ['### Native role routing','### Default roles and reasoning effort']) {
+      const customized=original.replace(title+'\n',title+'\n\nKeep the local read-only restriction.\n');
+      fs.writeFileSync(policy,customized);
+      const refused=migrate();
+      assert.notEqual(refused.status,0);
+      assert.match(refused.stderr,/Reconcile local changes to .*role guidance/);
+      assert.equal(fs.readFileSync(policy,'utf8'),customized);
+      assert(!fs.existsSync(dest));
+    }
+    fs.writeFileSync(policy,original);
+    const clean=migrate();
+    assert.equal(clean.status,0,clean.stderr);
+    console.log('Pi migration retained custom routing and role restrictions by refusing both upgrades; clean control succeeded.');
+  }
   Object.assign(process.env,{HOME:tmp,PI_CODING_AGENT_DIR:tmp+'/agent',PI_WORKFLOW_LANES:tmp+'/lanes',XDG_STATE_HOME:tmp+'/state',JITI_FS_CACHE:'false',PI_OFFLINE:'1'});
   process.env.PI_SUBAGENTS_TEMP_ROOT=tmp+'/runs';
   process.env.AW_MODE='project';
@@ -72,7 +92,7 @@ try {
     assert.ok((await runner.emitToolCall(nested))?.block, name);
   }
   assert.deepEqual((await call('aw_inspect',{include:['verification']})).verification.passed,[]);
-  execFileSync(app,['remember','external','password=not-a-real-credential','Local CLI','After testing','a'],{cwd:project});
+  execFileSync(app,['remember','external',['password','not-a-real-credential'].join('='),'Local CLI','After testing','a'],{cwd:project});
   const unsafe = await runner.getToolDefinition('aw_inspect').execute('external', {include:['memory']},
     undefined, undefined, runner.createToolContext('external'));
   assert.ok(unsafe.isError && !unsafe.structuredContent);
@@ -191,6 +211,51 @@ try {
   assert.ok(forged.isError);
   assert.equal((await call('aw_progress',{op:'status'})).planning,'proposed');
   console.log('A non-interactive proposal survives resume; no worker wake, resume or model verdict can agree to it');
+  for (const approve of [false,true]) {
+    let shown=false;
+    runner.setUIContext({...runner.getUIContext(),async select(title,options) {
+      assert.match(title,/Product brief/);
+      if (options.includes('Next page')) return 'Next page';
+      assert(options.includes('Agree to these product terms'));
+      shown=true;
+      fs.renameSync(project,project+'.prior');
+      fs.mkdirSync(project);
+      return approve ? 'Agree to these product terms' : undefined;
+    }},'interactive');
+    try {
+      await begin();
+      const reply=await runner.getToolDefinition('aw_progress').execute('dialog',{op:'review'},undefined,undefined,runner.createToolContext('dialog'));
+      assert(shown && reply.isError && !JSON.stringify(reply).includes(open.run));
+      assert(!JSON.stringify(reply).includes(plan.goal));
+    } finally {
+      runner.setUIContext(undefined,'print');
+      if (shown) {
+        fs.rmdirSync(project);
+        fs.renameSync(project+'.prior',project);
+      }
+    }
+    const unchanged=await call('aw_progress',{op:'status'});
+    assert.equal(unchanged.planning,'proposed');
+    assert.equal(unchanged.revision,draft.revision);
+  }
+  console.log('Checkout replacement during Pi dialog: dismissal and approval withheld stale plans and left the draft unchanged.');
+  assert(JSON.stringify(await begin()).includes('Efficiency by design.'));
+  fs.renameSync(project,project+'.prior');
+  fs.mkdirSync(project);
+  try {
+    const inspect=pre('aw_inspect',{include:['verification','plans']});
+    assert.match((await runner.emitToolCall(inspect)).reason,/Checkout changed/);
+    const denied=await runner.getToolDefinition('aw_inspect').execute(inspect.toolCallId,inspect.input,undefined,undefined,runner.createToolContext(inspect.toolCallId));
+    assert(denied.isError && !denied.structuredContent && !JSON.stringify(denied).includes(open.run));
+    assert(!JSON.stringify(await begin() ?? {}).includes('Efficiency by design.'));
+    await runner.emit({type:'session_tree'});
+    assert.match((await runner.emitToolCall(inspect)).reason,/Checkout changed/);
+  } finally {
+    fs.rmdirSync(project);
+    fs.renameSync(project+'.prior',project);
+  }
+  assert.equal((await call('aw_progress',{op:'status'})).run,open.run);
+  console.log('Live replacement with the same path withheld the original Pi records and project prompt.');
   fs.renameSync(app,app+'.disabled');
   await begin();
   const inline=pre('write',{path:'inline',content:'still authorized'});

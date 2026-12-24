@@ -1,5 +1,6 @@
 // Build a new, never-activated Pi runtime from the operator's known local base.
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
@@ -53,7 +54,7 @@ function replaceBlock(text, title, next, replacement, expected) {
   if (expected && old.trimEnd() !== expected.trimEnd()) throw Error(`Reconcile local changes to ${title} before upgrading`);
   return text.slice(0, from) + replacement.trimEnd() + '\n\n' + text.slice(to);
 }
-function stagePolicy() {
+function stagePolicy(routed) {
   const file = path.join(dest, 'SKILL.md');
   let current = fs.readFileSync(file, 'utf8');
   if (current.includes(tracking) !== (upgrade || migrate) || current.includes(roles) === addRoles ||
@@ -72,8 +73,13 @@ function stagePolicy() {
     const end = current.includes(preview) ? preview : '## Build → one integrated candidate';
     current = replaceBlock(current, plan, end, planBody(portable, dest), prior && planBody(prior, base));
     if (migrate) {
-      if (heading(current, roles) < heading(current, routing)) throw Error('Unexpected role table position');
       const previous = codemode && fs.readFileSync(path.join(base, 'aw-source/pi/policy.md'), 'utf8');
+      // Early overlays kept the native roles even when the portable table changed.
+      const expected=routed==='legacy' ? '327c791b9af539eee6e787178e7f4b94490ff1949db94c167258da5cd5a81da2' :
+        routed==='routed' ? '4e5e5b092cbcdbc6b6893d39673511400d7ffd59256b9b2ccf61613080d6db1f' :
+        '2197a22096666ea7b48579bd0797de8c8afd8105dbfdf8a05080a0f299665c17';
+      if (createHash('sha256').update(current.slice(heading(current,routing))).digest('hex')!==expected)
+        throw Error('Reconcile local changes to native routing or role guidance before upgrading');
       current = replaceBlock(current, tracking, routing, policy.slice(0, split),
         previous && previous.slice(0, heading(previous, routing)));
     } else if (addRoles) {
@@ -152,7 +158,7 @@ try {
     }
     if (migrate) applyPatch('monitor-upgrade.patch');
   }
-  stagePolicy();
+  stagePolicy(routed);
   if (refresh) {
     for (const item of ['PLANNING.md', 'FACTORY.md', 'pi/stage.mjs'])
       fs.copyFileSync(path.join(source,item), path.join(dest,'aw-source',item));

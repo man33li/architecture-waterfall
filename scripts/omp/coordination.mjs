@@ -7,7 +7,7 @@ import { description, schema, workspace } from './workbench/index.mjs';
 import { rightsFor,trustFor } from './workbench/policy.mjs';
 import { inputsFor } from './workbench/discovery.mjs';
 import { roles } from './roles.mjs';
-import { authorize, bind, copy, handoff, holdInline, lanes, launch, propose, readFile, recover, runCheck, send, useLane } from './workspace.mjs';
+import { authorize, bind, copy, handoff, holdInline, lanes, launch, propose, readFile, runCheck, send, useLane } from './workspace.mjs';
 
 const builder = role => role === 'aw-builder' || role === 'aw-complex-builder';
 const child = ctx => ctx.agent.kind === 'sub' && builder(ctx.agent.name);
@@ -186,10 +186,9 @@ function registerMain(pi, host) {
   });
   pi.on('tool_execution_end', (event, ctx) => { if (ctx.agent.kind === 'main') finish(event.toolCallId); });
   pi.on('turn_end', (_event, ctx) => { if (ctx.agent.kind === 'main') for (const id of inline.keys()) finish(id); });
-  pi.on('session_start', (_event, ctx) => {
+  pi.on('session_start', () => {
     conflicts.clear();
     prepared.clear();
-    if (host.enabled(ctx)) recover(host.root);
   });
 }
 
@@ -216,6 +215,7 @@ function registerWorker(pi, host) {
     const validate=()=>{
       if (!registered(root)) throw Error('Registration changed');
       if (role==='tester') host.currentWitness(ctx);
+      if (!main) host.checkReader(ctx);
       if (lane) bind(lane,ctx.sessionManager.getSessionId());
     };
     validate();

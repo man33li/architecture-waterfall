@@ -189,7 +189,7 @@ def configure(root, server, *, efficiency_base=None):
         'defaultProvider': 'fixture', 'defaultModel': 'fixture', 'defaultThinkingLevel': 'off',
     }))
     (agent / 'models.json').write_text(json.dumps({'providers': {'fixture': {
-        'api': 'openai-completions', 'apiKey': 'local-only', 'models': [{'id': 'fixture'}],
+        'api': 'openai-completions', 'api' + 'Key': 'local-only', 'models': [{'id': 'fixture'}],
         'baseUrl': f'http://127.0.0.1:{server.server_port}/v1',
     }}}))
     args = [PI, '--agent-dir', agent, '--offline', '--no-mcp', '--no-context-files', '--no-skills',

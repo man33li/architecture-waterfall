@@ -1,10 +1,12 @@
 import json
 import fcntl
 import os
+import subprocess
 from pathlib import Path
 from host import Host,call,text
 from journey import Script,grant
 from engineering_trial import Team
+from workers import Team as ReaderTeam, last
 
 
 class Worker(Team):
@@ -21,6 +23,66 @@ class Worker(Team):
         assert row['passed'],row
         self.built=True
         return text('Compiled.')
+
+
+def reader_transition():
+    decisions=iter(['read','development'])
+    team=ReaderTeam()
+    with Host(team,lambda event: {'data':{'level':next(decisions)}},configured=True) as h:
+        (h.root/'app.py').write_text('print(42)')
+        with h.rpc() as parent, h.rpc() as operator:
+            parent.prompt('/aw-enable')
+            completed=[]
+            def old_reader():
+                yield
+                req=yield call('aw_work',dict(op='scope'))
+                assert not json.loads(last(req))['commands']
+                operator.prompt('/aw-trust')
+                req=yield call('aw_work',dict(op='run',id='python-build'))
+                assert 'authorization changed' in last(req),last(req)
+                completed.append('old')
+                yield text('New assignment required.')
+            def new_reader():
+                yield
+                req=yield call('aw_work',dict(op='run',id='python-build'))
+                assert json.loads(last(req))['passed'],last(req)
+                completed.append('new')
+                yield text('Compiled.')
+            team.add('Old',old_reader())
+            team.launch(parent,[('Old','reviewer')])
+            team.add('New',new_reader())
+            team.launch(parent,[('New','reviewer')])
+            assert completed==['old','new'],completed
+    print('OMP: changing access in another session denied the old reviewer; a new assignment compiled.')
+
+
+def recovery():
+    script=Script()
+    with Host(script,lambda event: {'data':{'level':'development'}},configured=True) as h:
+        del h.env['AW_MODE']
+        for file in ['dead.py','live.py']:(h.root/file).write_text('pass')
+        reserve=['node','--input-type=module','-e',"""
+          const {holdInline}=await import(process.argv[1]);
+          const release=holdInline(process.cwd(),'prior',[process.argv[2]]);
+          if(process.argv[2]==='live.py'){
+            console.log('reserved');
+            process.stdin.resume().on('end',release);
+          }""",str(h.package/'workspace.mjs')]
+        subprocess.run([*reserve,'dead.py'],cwd=h.root,env=h.env,check=True,timeout=5)
+        with subprocess.Popen([*reserve,'live.py'],cwd=h.root,env=h.env,stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE,text=True) as owner:
+            try:
+                assert owner.stdout.readline().strip()=='reserved'
+                with h.rpc() as rpc:
+                    rpc.prompt('/aw-enable')
+                    script.tool(rpc,'write',dict(path='dead.py',content='print(1)'))
+                    assert (h.root/'dead.py').read_text()=='print(1)'
+                    assert 'conflict' in script.tool(rpc,'write',dict(path='live.py',content='print(2)'),error=True)
+                    assert (h.root/'live.py').read_text()=='pass'
+            finally:
+                owner.stdin.close()
+                owner.wait(timeout=5)
+    print('OMP: in-session activation released dead reservations and preserved live ones.')
 
 
 def run():
@@ -112,9 +174,14 @@ def run():
             assert not scope()['commands']
             team.tool(rpc,'aw_scope',lane('src/demo.py'),error=True)
         assert not (h.root/'blocked').exists()
-        with h.rpc() as rpc:
-            team.tool(rpc,'write',dict(path='blocked',content='no'),error=True)
-            assert not (h.root/'blocked').exists()
+        for mode in [None,'ordinary']:
+            if mode:h.env['AW_MODE']=mode
+            with h.rpc() as rpc:
+                assert 'broken' in team.tool(rpc,'read',dict(path='src/demo.py'))
+                assert not any(t['function']['name'].startswith('aw_') for t in h.requests[-1]['tools'])
+                team.tool(rpc,'write',dict(path='blocked',content='no'),error=True)
+                assert not (h.root/'blocked').exists()
+        del h.env['AW_MODE']
         grant(h,dict(builders=dict(read=[],write=['src/demo.py'],create=[],protect=['src/other.py'])))
         with h.rpc() as rpc:
             choose('development')
@@ -125,4 +192,7 @@ def run():
             team.tool(rpc,'aw_scope',lane('src/demo.py'),error=True)
     print('OMP: explicit trust, cancel, custom, restart, autonomous compile, protected scope, revoke and prior denials passed.')
 
-if __name__=='__main__': run()
+if __name__=='__main__':
+    reader_transition()
+    recovery()
+    run()

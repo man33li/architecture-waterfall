@@ -60,7 +60,7 @@ export function registerFactory(pi,buildersAvailable) {
   };
   const finishAll = () => { for (const id of edits.keys()) finish(id); };
   const session = ctx => ctx.sessionManager.getSessionId();
-  const trusted = ctx => Boolean(root && ctx.isProjectTrusted() && fs.realpathSync(ctx.cwd) === root);
+  const trusted = ctx => Boolean(root && pi.projectActive(ctx) && fs.realpathSync(ctx.cwd) === root);
   const flow = (op, data = {}, target = run) => request(root, 'flow', { ...data, op, run: target });
   const swarm = (ctx, op, data = {}) => request(root, 'swarm', { ...data, op, run: session(ctx) });
   const draw = ctx => {
@@ -211,6 +211,7 @@ export function registerFactory(pi,buildersAvailable) {
           if (!trusted(ctx)) throw Error('Trusted project required');
           rejectSecrets(args);
           const {updated, detail} = await operation(ctx, args, signal);
+          if (!trusted(ctx)) throw Error('Checkout changed during planning');
           view = updated; draw(ctx);
           return result(JSON.stringify(detail ?? summary(updated)));
         } catch (e) {
@@ -428,7 +429,7 @@ export function registerFactory(pi,buildersAvailable) {
       refresh(ctx, {checkRetirement:true});
       if (view?.planning?.state !== 'agreed' || view.phase !== 'Build' || workers.length || pool && pool.used(ctx))
         throw Error('Select an agreed Build plan and finish active lanes before switching sessions');
-      const id = run, revision = view.revision, project = root;
+      const id = run, revision = view.revision, source = project(root);
       const preference='lean-workflow.builders.v1';
       const paused=ctx.sessionManager.getBranch().findLast(e=>e.type==='custom' && e.customType===preference)?.data?.enabled===false;
       await ctx.newSession({
@@ -439,8 +440,9 @@ export function registerFactory(pi,buildersAvailable) {
         },
         withSession:async next => {
           try {
-            if (!next.isProjectTrusted() || fs.realpathSync(next.cwd) !== project) throw Error('Project changed during transfer');
-            const current = request(project, 'flow', {op:'status', run:id});
+            const target=project(next.cwd);
+            if (!next.isProjectTrusted() || target.source!==source.source || target.identity!==source.identity) throw Error('Project changed during transfer');
+            const current = request(source.source, 'flow', {op:'status', run:id});
             if (current.revision !== revision || current.planning?.state !== 'agreed' || current.phase !== 'Build')
               throw Error('Product changed during transfer. Inspect the latest plan.');
             await next.sendUserMessage(`Continue authorized implementation of Waterfall run ${id} revision ${revision}. Use the current agreed brief. If the revision changed, reconcile it first. Do not expand permissions.`);
@@ -490,6 +492,7 @@ export function registerFactory(pi,buildersAvailable) {
         const profile = await resolveProfile(pi,ctx,candidate,role==='reviewer' && candidate!==role);
         if (profile) return {id:profile.id,selector:candidate===role ? undefined : profile.selector};
       });
+      if (!trusted(ctx)) throw Error('Checkout changed during role selection');
       if (pool && pool.changed(ctx)) throw Error('Swarm objective changed during role selection');
       return () => {
         if (choice.selector) call.model = choice.selector;

@@ -84,13 +84,19 @@ export function workspaceGuard(ctx,host,event,active) {
     if (!trust || (!active && trust.generation==='replaced')) return;
     const reason=restriction(trust,event);
     if (reason) return {block:true,reason};
-    if (!active && trust.mode!=='development' && ['task','subagent'].includes(event.toolName))
+    if (!active && trust.mode!=='development' && ['task','subagent'].includes(event.toolName) && !lifecycle(event))
       return {block:true,reason:'Restricted projects require scoped delegation'};
   } catch { return {block:true,reason:'Workspace access could not be verified'}; }
 }
 
 // This is a guard on managed tool calls, not an OS sandbox for the main process.
 const inspection=new Set(['read','grep','glob','ls','find','aw_inspect','aw_recall','aw_lint','aw_status','aw_discuss','aw_plan','aw_progress','aw_swarm','aw_work','todo','ask','wait','subagent_status','subagent_wait','subagent_stop','subagent_inspector','subagent_agents','yield']);
+function lifecycle({toolName,input}) {
+  if (toolName!=='subagent' || !input) return false;
+  if (input.action==='status' && input.options?.view==='fleet' && Object.keys(input.options).length===1)
+    return Object.keys(input).every(k=>k==='action' || k==='options');
+  return ['status','result','stop'].includes(input.action) && Object.keys(input).every(k=>k==='action' || k==='id');
+}
 export function restriction(trust,event) {
   if (!trust) return;
   const {mode}=trust,tool=event.toolName;
@@ -102,7 +108,7 @@ export function restriction(trust,event) {
   if (edit && ['aw_scope','aw_handoff','prepare_builder_lane','builder_handoff'].includes(tool)) return;
   if (tool==='task' || tool==='subagent') {
     const items=event.input.tasks ?? [event.input];
-    if (tool==='subagent' && ['status','result','stop'].includes(event.input.action)) return;
+    if (lifecycle(event)) return;
     if (mode!=='revoked' && items.every(row=>row.agent && (!row.agent.includes('builder') || edit) && !row.agent.includes('tester'))) return;
   }
   return `Workspace ${modes[mode]} does not allow ${tool}. Use /aw-trust to change access.`;

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { accessList, activateProject, builderSnapshot, clean, enrollProject, home, pauseBuilders, projectKey, projectPolicy, registered, rejectSecrets, request, result, unenrolled, updateBuilders } from './service.mjs';
-import { delegation } from './workspace.mjs';
+import { accessList, activateProject, builderSnapshot, clean, enrollProject, home, pauseBuilders, privateDirectory, privateRead, projectKey, projectPolicy, registered, rejectSecrets, request, result, unenrolled, updateBuilders } from './service.mjs';
+import { delegation, recover } from './workspace.mjs';
 import { lines, summary } from './widget.mjs';
 import { inputSchema, inspectArgs, inspectDescription } from './capabilities.mjs';
 import { focus, recall, registerMemory } from './memory.mjs';
@@ -14,7 +14,7 @@ import { router } from './routing.mjs';
 import { registerSwarm } from './swarm.mjs';
 import { guidance } from './workbench/index.mjs';
 import { projectMode,registerTrust,restriction,summary as trustSummary,workspaceGuard } from './workbench/trust.mjs';
-import { trustFor } from './workbench/policy.mjs';
+import { rightsFor, trustFor } from './workbench/policy.mjs';
 
 const key = 'architecture-waterfall.omp.v1';
 const privateTools = new Set([...roles['aw-builder'][0], ...roles['aw-tester'][0]]);
@@ -55,13 +55,31 @@ function shortView(view) {
   return info;
 }
 
+const reader = role => roles[role]?.[0].includes('read');
+function readerTicket(root, parent, id) {
+  return path.join(home,'witnesses','reader-'+projectKey(JSON.stringify([process.pid,root,parent,id])));
+}
+function readerAccess(root, role) {
+  return JSON.stringify([trustFor(root,'omp')?.generation,rightsFor(root,'omp',role.slice(3),true)?.generation]);
+}
+
 export default function waterfall(pi) {
   let hidden = false, warning, todo, selected, transfer, inactive = [];
+  let assignment;
+  const issued = new Set();
   const tools = new Set(['aw_inspect']);
   const host = {
     root:null, run:null, view:null, generation:0, interactive:false, progressed:false, held:false, builders:true,
     deferred:new Set(), summary, session:ctx=>ctx.sessionManager.getSessionId(),
     enabled(ctx) { return isMain(ctx) && Boolean(host.root) && ctx.isProjectTrusted() && currentDirectory(ctx) === host.root && registered(host.root); },
+    checkReader(ctx) {
+      const role=ctx.agent.name;
+      if (!reader(role)) return;
+      const root=currentDirectory(ctx);
+      if (!assignment || assignment.root!==root || assignment.role!==role || assignment.id!==ctx.agent.id ||
+          assignment.parent!==ctx.agent.parentId || !registered(root) || assignment.access!==readerAccess(root,role))
+        throw Error('Reader authorization changed; request a fresh assignment');
+    },
     buildersEnabled() { return host.builders && !projectPolicy(host.root)?.buildersPaused &&
       !['read','checks','revoked'].includes(trustFor(host.root,'omp')?.mode); },
     flow(op, args={}, run=host.run) { return request(host.root,'flow',{...args,op,run}); },
@@ -155,6 +173,7 @@ export default function waterfall(pi) {
     try {
       if (!projectMode(root,'omp',Boolean(saved?.run))) return;
       if (!(process.env.AW_MODE==='project' ? activateProject(root) : registered(root))) return;
+      recover(root);
     } catch (error) {
       if (ctx.hasUI) ctx.ui.notify('Waterfall inactive: '+clean(error.message),'warning');
       return;
@@ -224,6 +243,15 @@ export default function waterfall(pi) {
     if (isMain(ctx)) return syncMain(ctx);
     const role = ctx.agent.name;
     const allowed = Object.hasOwn(roles,role) ? roles[role][0] : undefined;
+    if (allowed && reader(role)) {
+      const target=readerTicket(currentDirectory(ctx),ctx.sessionManager.getHeader()?.parentSession ?? null,ctx.agent.id);
+      assignment=undefined;
+      if (fs.existsSync(target)) {
+        const ticket=privateRead(target);
+        fs.unlinkSync(target);
+        assignment=ticket;
+      }
+    }
     if (role !== 'aw-builder' && role !== 'aw-complex-builder') {
       const active = pi.getActiveTools();
       await pi.setActiveTools(active.filter(name => allowed ? allowed.includes(name) || name === 'yield' : !tools.has(name) && name!=='aw_work'));
@@ -235,7 +263,12 @@ export default function waterfall(pi) {
   const routing = router(pi,ctx=>host.enabled(ctx),()=>host.run);
   for (const event of ['session_switch','session_branch','session_clear']) pi.on(event,routing.restore);
   const dispatch = new Map();
-  pi.on('session_shutdown',()=>dispatch.clear());
+  pi.on('session_shutdown',()=>{
+    dispatch.clear();
+    assignment=undefined;
+    for (const file of issued) fs.rmSync(file,{force:true});
+    issued.clear();
+  });
   pi.on('session_stop',(_event,ctx)=>{
     if (dispatch.size && !pending(ctx).some(job=>job.type==='task')) dispatch.clear();
   });
@@ -250,7 +283,8 @@ export default function waterfall(pi) {
     }
     for (const [i,item] of items.entries()) {
       const task = item.task ?? item.steps?.[0] ?? '';
-      dispatch.set(`${event.toolCallId}:${i}`,{role:item.agent,task,session:host.session(ctx),run:host.run,workspace:trustFor(host.root,'omp')?.generation});
+      dispatch.set(`${event.toolCallId}:${i}`,{role:item.agent,task,session:host.session(ctx),run:host.run,
+        workspace:trustFor(host.root,'omp')?.generation,access:reader(item.agent) ? readerAccess(host.root,item.agent) : undefined});
     }
   });
   pi.on('before_subagent_spawn',async (event,ctx)=>{
@@ -279,6 +313,15 @@ export default function waterfall(pi) {
       if (trust?.generation!==assigned.workspace || restriction(trust,{toolName:'task',input:{agent:event.agent}}))
         return {block:true,reason:'Workspace authorization changed before dispatch'};
       if (pool.changed(ctx)) return {block:true,reason:'Swarm objective changed before native dispatch'};
+      if (reader(event.agent)) {
+        if (!event.spawnKey || assigned.access!==readerAccess(host.root,event.agent))
+          throw Error('Reader authorization changed before dispatch');
+        const target=readerTicket(host.root,ctx.sessionManager.getSessionFile() ?? null,event.spawnKey);
+        privateDirectory(path.dirname(target));
+        fs.writeFileSync(target,JSON.stringify({root:host.root,role:event.agent,id:event.spawnKey,
+          parent:ctx.agent.id,access:assigned.access}),{flag:'wx',mode:0o600});
+        issued.add(target);
+      }
       if (role==='builder' || role==='complex-builder') routing.record(ctx,choice.id);
       if (choice.selector) return {model:choice.selector,note:`Waterfall ${role}: ${choice.selector}`};
     } catch (e) { return {block:true,reason:clean(e.message)}; }
@@ -332,6 +375,8 @@ export default function waterfall(pi) {
     if (tools.has(event.toolName)) return {block:true,reason:'Waterfall management belongs to main'};
     if (!Object.hasOwn(roles,role) || event.toolName === 'yield') return;
     if (!roles[role][0].includes(event.toolName)) return {block:true,reason:'Tool is outside the assigned Waterfall role'};
+    try { host.checkReader(ctx); }
+    catch (error) { return {block:true,reason:clean(error.message)}; }
     if (['read','grep','glob'].includes(event.toolName)) {
       const root = currentDirectory(ctx);
       if (!registered(root)) return {block:true,reason:'Use the registered project for this read-only assignment'};

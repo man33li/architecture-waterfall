@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { rightsFor } from './policy.mjs';
-import { covers,digest,expand,excerpt,maxText,replaceOnce,sourceText,snapshot } from './source.mjs';
+import { covers,digest,expand,excerpt,maxText,replaceOnce,sourceName,sourceText,snapshot } from './source.mjs';
 import { engine } from './engine.mjs';
 import { automaticInput,eligible,screen } from './discovery.mjs';
 import { trustGuide } from './trust.mjs';
@@ -33,13 +33,10 @@ export function workspace({root,host,role,session,swarm,reject,lane,validate}) {
     if (assigned) return target ? assigned.filter(matches) : assigned;
     if (!rights) return [];
     const paths=execution ? rights.inputs ?? rights.read : rights.read;
-    if (!rights.automatic) {
-      const files=expand(root,paths,[],paths);
-      return target ? files.filter(matches) : files;
-    }
     let inputs=paths;
     if (target) {
-      if (!automaticInput(target)) return [];
+      if (rights.automatic && !automaticInput(target)) return [];
+      if (!rights.automatic) sourceName(target.replace(/\/$/,''));
       if (!covers(paths,target)) inputs=paths.filter(matches);
       else {
         const dir=target.endsWith('/');
@@ -50,7 +47,7 @@ export function workspace({root,host,role,session,swarm,reject,lane,validate}) {
         inputs=[target];
       }
     }
-    return expand(root,inputs,[],paths,'tree',automaticInput,8192);
+    return expand(root,inputs,[],paths,'tree',rights.automatic ? automaticInput : undefined,8192);
   }
   const read=(files,file)=>{
     if (!files.includes(file)) throw Error('Outside authorized workspace');
@@ -88,8 +85,9 @@ export function workspace({root,host,role,session,swarm,reject,lane,validate}) {
     let result;
     const execution=['run','definition','references','diagnostics'].includes(op);
     const targeted=['scope','read','share','search','run','edit'].includes(op);
-    let selection=select(targeted ? file : undefined,execution);
-    if (execution && !targeted && file && selection.length>256) selection=selection.filter(f=>f===file);
+    const selection=select(targeted ? file : undefined,execution);
+    if (execution && !targeted && selection.length>256)
+      throw Error('Language snapshot exceeds 256 files; narrow the project scope to include the file and its dependencies');
     const start=op==='scope' ? line-1 : 0;
     if (selection.length>256 && op!=='scope' && op!=='memory')
       throw Error('Supply a smaller path (256 files per snapshot); a partial snapshot cannot check the whole project');

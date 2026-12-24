@@ -182,7 +182,7 @@ The transport uses the real standalone `omp`, disposable homes and a loopback mo
 
 ## Pi staging and verification
 
-For the **source discovery update** to a compatible Pi 1.11.0 efficiency, Code Mode, 641e8c81f8 routing, 6b9d4720ad native, c5feed0b02 swarm, abb6f5f085 engineering, 92b05b7ddb trust or 1bf2f846e7 projects release, resolve the current loader's release directory as `ACTIVE_RELEASE`. From this source checkout, set `DEST` to a fresh private sibling path outside discovery. Use the existing profile, not a second workflow. Build, stage and exercise against disposable state:
+For a compatible Pi 1.11.0 efficiency, Code Mode, 641e8c81f8 routing, 6b9d4720ad native, c5feed0b02 swarm, abb6f5f085 engineering, 92b05b7ddb trust, 1bf2f846e7 projects or 70adfca273 discovery release, resolve the current loader's release directory as `ACTIVE_RELEASE`. From this source checkout, set `DEST` to a fresh private sibling path outside discovery. Use the existing profile, not a second workflow. Build, stage and exercise against disposable state:
 
 ```sh
 cargo build --locked --release --manifest-path scripts/Cargo.toml

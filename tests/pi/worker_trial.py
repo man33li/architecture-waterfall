@@ -328,8 +328,9 @@ def configure(root, port):
     models = [dict(id=name,reasoning=True,input=['text','image'],compat={'supportsReasoningEffort':True},
                    thinkingLevelMap={'xhigh':'xhigh'})
               for name in ['gpt-6.3-astra','gpt-6.2-sol','gpt-6.1-terra','gpt-6-luna']]
-    provider = dict(api='openai-completions', apiKey='loopback-only', baseUrl=f'http://127.0.0.1:{port}/v1',
+    provider = dict(api='openai-completions', baseUrl=f'http://127.0.0.1:{port}/v1',
                     models=[{'id': 'fixture'},*models])
+    provider['apiKey'] = 'loopback-only'
     (agent / 'models.json').write_text(json.dumps({'providers': {'fixture': provider}}))
     (repo / SHARED).write_text(RULE)
     (repo / EXTRA).write_text('alpha-only-canary\n')

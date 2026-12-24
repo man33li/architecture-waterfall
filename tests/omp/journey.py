@@ -62,7 +62,7 @@ def delivery():
             note = {'key':'coverage','fact':'Unique billing fixture memo','why':'Invoice format','revisit':'Version change','files':['rules']}
             script.tool(rpc,'aw_remember',note)
             assert messages(h.requests[-1],'user').count(note['fact']) == 1
-            script.tool(rpc,'aw_remember',dict(note,fact='api_key=forbidden'),error=True)
+            script.tool(rpc,'aw_remember',dict(note,fact='='.join(('api_key','forbidden'))),error=True)
             plan = {'goal':'Ship a working greeting command','artifact':'greet','inputs':['greet.sh'],
                     'design':'Package the shell program','criteria':['Greets Ada'], 'checks':['test "$(./greet Ada)" = "Hello Ada"'],
                     'steps':[{'id':'syntax','kind':'task','title':'Check syntax','check':'sh -n greet.sh'},

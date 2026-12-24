@@ -94,11 +94,17 @@ const projects = {
   'factory/monitor.mjs':'91ecd88eaff39c470ad29db3bb794e44798a980b390c0f449ed612260c9243e9',
 };
 
+const discovery = {
+  ...projects,
+  'factory/grants.mjs':'9d38704b1a8ec53cc2bcac77670f35c5ad9fa55003e1da11dfdaff0b85bcfeca',
+};
+
 export function checkRoles(root, codemode) {
   const prior = fs.existsSync(path.join(root, 'factory/capabilities.mjs'));
   const routing = fs.existsSync(path.join(root,'factory/routing.mjs'));
   const nativeRoles = fs.existsSync(path.join(root,'factory/roles.mjs'));
-  const nativeBase = fs.existsSync(path.join(root,'workflow.mjs')) ? projects :
+  const nativeBase = fs.existsSync(path.join(root,'workflow.mjs')) ?
+    (createHash('sha256').update(fs.readFileSync(path.join(root,'factory/grants.mjs'))).digest('hex')===discovery['factory/grants.mjs'] ? discovery : projects) :
     fs.existsSync(path.join(root,'factory/workbench/trust.mjs')) ? trust :
     fs.existsSync(path.join(root,'factory/workbench')) ? engineering :
     fs.existsSync(path.join(root,'factory/grants.mjs')) ? approval :
@@ -122,6 +128,6 @@ export function checkRoles(root, codemode) {
   const bridge = fs.readFileSync(path.join(root, 'factory/pi-path-api.mjs'), 'utf8');
   if (bridge !== `export { readCandidates, resolveToCwd } from ${JSON.stringify(api)};\n`)
     throw Error('Unexpected Pi path API bridge in roles release');
-  if (expectedFiles===projects) return 'projects';
+  if (expectedFiles===projects || expectedFiles===discovery) return 'projects';
   return expectedFiles===trust ? 'trust' : expectedFiles===engineering ? 'engineering' : expectedFiles===approval ? 'approval' : nativeRoles ? 'native' : routing ? 'routed' : 'legacy';
 }

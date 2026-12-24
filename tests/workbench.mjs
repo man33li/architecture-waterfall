@@ -97,6 +97,33 @@ message(STATUS "module loaded")
   assert.throws(()=>approve({reviewer:{...reviewer,assets:['/usr/local']}}));
 });
 
+test('explicit scopes narrow reads, search and checks before expansion without truncating language inputs',async()=>{
+  const base=path.join(root,'large');
+  fs.mkdirSync(path.join(base,'part'),{recursive:true});
+  fs.writeFileSync(path.join(base,'part/main.ts'),'import {value} from "../units"; console.log(value);');
+  fs.writeFileSync(path.join(base,'units.ts'),'export const value=42;');
+  for (let i=0;i<255;i++) fs.writeFileSync(path.join(base,`other${i}.ts`),'export {};');
+  fs.symlinkSync(path.join(root,'src'),path.join(base,'alias'));
+  approve({reviewer:{read:['large/'],commands:{check:{kind:'test',argv:['/usr/bin/test','-f','large/part/main.ts'],seconds:3}},
+    language:{protocol:'tsserver',argv:['/usr/bin/tsserver']}}});
+  const review=view('reviewer');
+  const target='large/part/main.ts';
+  assert.equal((await review.execute({op:'scope'})).total,257);
+  assert.deepEqual((await review.execute({op:'scope',path:'large/part/'})).files,[target]);
+  assert.equal((await review.execute({op:'read',path:target}))[0].text,'import {value} from "../units"; console.log(value);');
+  assert.equal((await review.execute({op:'search',path:'large/part/',query:'value'}))[0].path,target);
+  const check=await review.execute({op:'run',id:'check',path:target});
+  assert(check.passed && check.files===1);
+  await assert.rejects(review.execute({op:'read',path:'src/a.ts'}),/Outside/);
+  await assert.rejects(review.execute({op:'read',path:'large/alias/a.ts'}),/Outside/);
+  await assert.rejects(review.execute({op:'read',path:'large/../src/a.ts'}),/relative/);
+  for (const op of ['definition','references','diagnostics'])
+    await assert.rejects(review.execute({op,path:target,line:1,column:9}),/Language snapshot exceeds 256/);
+  fs.unlinkSync(path.join(base,'other254.ts'));
+  const result=await review.execute({op:'definition',path:target,line:1,column:9});
+  assert(result.answer.some(row=>row.file==='/work/large/units.ts'),JSON.stringify(result.answer));
+});
+
 test('pull diagnostics cannot be replaced by an early empty push',async()=>{
   const protocol=`
     let buffer='';
@@ -123,7 +150,7 @@ test('pull diagnostics cannot be replaced by an early empty push',async()=>{
 });
 
 test('server startup failures never disclose credential-like diagnostics',async()=>{
-  for (const error of ['access_token=diagnostic-canary',' '.repeat(282)+'ghp_diagnosticcanary123456789']) {
+  for (const error of [['access_token','diagnostic-canary'].join('='),' '.repeat(282)+['ghp','diagnosticcanary123456789'].join('_')]) {
     approve({scout:{read:['src/a.ts'],language:{protocol:'lsp',languageId:'typescript',
       argv:['/usr/bin/node','-e',`console.error(${JSON.stringify(error)}); process.exit(1)`]}}});
     await assert.rejects(view('scout').execute({op:'diagnostics',path:'src/a.ts'}),

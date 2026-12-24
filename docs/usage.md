@@ -158,6 +158,8 @@ The native `aw_work` tool gives builders ranged reads, literal search and unique
 
 Reviewers can inspect eligible source and tests in nested checkouts and nonstandard folders under the selected root. No extra `/aw-trust` step. For a large tree use `aw_work` with `{"op":"scope","path":"work/my-app/"}` or read an exact path. Discovery does not add builder writes, executable inputs or commands. Hidden, generated, linked and credential-like inputs remain excluded; narrower grants still apply.
 
+Use an exact path or subtree for targeted reads and searches even under explicit policies. Language queries need the complete authorized source snapshot: above 256 files, narrow the project scope while retaining dependencies. A change in access requires a fresh reviewer assignment. If the checkout is replaced while Pi is open, restart in the intended checkout before using project tools again.
+
 `heavy:true` jobs share a smaller CPU and free-memory allowance inside the normal swarm ceiling. Light jobs can continue while a compiler slot is occupied. Job `elapsedMs` includes scheduling and delivery, not just model time. Engineering results include workspace size, setup and elapsed time. A timed-out check or missing runtime is not success. Continue other authorized work; don't grant new permissions to fix a failed check.
 
 ## Control delegated work
