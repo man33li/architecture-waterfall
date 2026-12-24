@@ -6,13 +6,14 @@ import json
 import os
 from pathlib import Path
 import pty
-import re
-import select
 import struct
 import subprocess
+import sys
 import tempfile
 import termios
-import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from terminal_screen import Terminal
 
 
 PI = Path.home() / '.pi/agent/bin/pi'
@@ -133,31 +134,6 @@ class TrialServer(HTTPServer):
         raise
 
 
-def interact(master, server, scenario, startup):
-    def expect(*labels):
-        # Only accept fresh terminal output, never matches from a previous command.
-        deadline = time.monotonic() + 20
-        data = b''
-        visible = ''
-        while time.monotonic() < deadline:
-            ready, _, _ = select.select([master, server], [], [], max(0, deadline - time.monotonic()))
-            if server in ready:
-                server.handle_request()
-            if master in ready:
-                data = (data + os.read(master, 65536))[-131072:]
-                visible = re.sub(rb'\x1b\[[0-?]*[ -/]*[@-~]', b'', data).decode(errors='replace')
-                if all(label in visible for label in labels):
-                    return
-        raise AssertionError(f'Missing {labels} after {server.calls} tool calls: {visible[-4000:]}')
-
-    def enter(line):
-        os.write(master, line.encode())
-        expect(line)
-        os.write(master, b'\r')
-
-    if startup:
-        expect(*startup)
-    scenario(enter, expect, lambda keys: os.write(master, keys))
 
 
 def delivery(enter, expect, _press):
@@ -198,14 +174,17 @@ def configure(root, server, *, efficiency_base=None):
     return args, project, env
 
 
-def session(args, project, env, server, scenario, *, startup=('Waterfall', '/aw-enable: ON', '/aw-trust: Not set')):
+def session(args, project, env, server, scenario, *, startup=True):
     master, slave = pty.openpty()
     try:
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 64, 160, 0, 0))
         with subprocess.Popen(args, cwd=project, env=env, stdin=slave, stdout=slave, stderr=slave,
                               start_new_session=True) as pi:
             try:
-                interact(master, server, scenario, startup)
+                screen = Terminal(master, server=server)
+                if startup:
+                    screen.expect('Waterfall', status='/aw-enable: ON  |  /aw-trust: Not set')
+                scenario(screen.enter, screen.expect, screen.press)
             finally:
                 pi.terminate()
                 try:

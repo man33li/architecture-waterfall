@@ -105,9 +105,40 @@ const review = {
   'factory/monitor.mjs':'ee6b300988a303dc31e59286111e3abe2b9bc560b2c8e522ee7baa81c1284f91',
 };
 
+const widget = {
+  ...review,
+  'extension.mjs':'a7f8136d07fa8e7629fe0a63ec56f5699accd1f112d063e0b364c81a7dfc2a36',
+  'factory/monitor.mjs':'a2ac7b0403e46de564b2d8d4ffe5eeb53180fbd698474046f993f121d81b051b',
+};
+
+// SHA-256 of the sorted sha256sum manifest of each published workbench.
+const workbenches=new Map([
+  [engineering,'0cf4d50e4c5f790cbf207e90aa18b7e7e50973ee2f94034a6a86fe309d8c0039'],
+  [trust,'caa3c46e7f62dd264cc3697e01269dba6a43df3993d1e3d22a65a15b46884ab7'],
+  [projects,'56cdc0403743c85bcb6152c652525214f557843ffe2f1ce3119039078289a60d'],
+  [discovery,'3aacc62a9f21f9fa849d5e4eee4e1475dbd79d227e4ffe974f944b4b715c416f'],
+  [review,'53568b32295bd910a5f953e78332d539e2cadcfe7ea9876308b0984c4cec8bd7'],
+  [widget,'8b2b0bf37ac9d45b4b47a8171ea046c68798d4f6631fcfd05c755b0ae5bd2d98'],
+]);
+
+function checkWorkbench(root,expected) {
+  const dir=path.join(root,'factory/workbench');
+  const manifest=createHash('sha256');
+  const mismatch='Reconcile local workbench changes before upgrading';
+  if (!fs.lstatSync(dir,{throwIfNoEntry:false})?.isDirectory()) throw Error(mismatch);
+  for (const file of fs.readdirSync(dir).sort()) {
+    const name=path.join(dir,file);
+    if (!/^[a-z]+\.mjs$/.test(file) || !fs.lstatSync(name).isFile()) throw Error(mismatch);
+    manifest.update(createHash('sha256').update(fs.readFileSync(name)).digest('hex')+'  '+file+'\n');
+  }
+  if (manifest.digest('hex')!==expected) throw Error(mismatch);
+}
+
 function projectRelease(root) {
   const hash=file=>createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex');
-  if (hash('extension.mjs')===review['extension.mjs']) return review;
+  const entry=hash('extension.mjs');
+  if (entry===widget['extension.mjs']) return widget;
+  if (entry===review['extension.mjs']) return review;
   return hash('factory/grants.mjs')===discovery['factory/grants.mjs'] ? discovery : projects;
 }
 
@@ -121,6 +152,9 @@ export function checkRoles(root, codemode) {
     fs.existsSync(path.join(root,'factory/grants.mjs')) ? approval :
     fs.existsSync(path.join(root,'factory/swarm.mjs')) ? swarm : native;
   const expectedFiles = !codemode ? roles : nativeRoles ? nativeBase : routing ? routed : prior ? codeMode : efficiency;
+  if (workbenches.has(expectedFiles)) checkWorkbench(root,workbenches.get(expectedFiles));
+  else if (fs.existsSync(path.join(root,'factory/workbench')))
+    throw Error('Reconcile local workbench changes before upgrading');
   for (const [file, expected] of Object.entries(expectedFiles)) {
     const bytes = fs.readFileSync(path.join(root, file));
     if (createHash('sha256').update(bytes).digest('hex') !== expected)
@@ -139,6 +173,6 @@ export function checkRoles(root, codemode) {
   const bridge = fs.readFileSync(path.join(root, 'factory/pi-path-api.mjs'), 'utf8');
   if (bridge !== `export { readCandidates, resolveToCwd } from ${JSON.stringify(api)};\n`)
     throw Error('Unexpected Pi path API bridge in roles release');
-  if ([projects,discovery,review].includes(expectedFiles)) return 'projects';
+  if ([projects,discovery,review,widget].includes(expectedFiles)) return 'projects';
   return expectedFiles===trust ? 'trust' : expectedFiles===engineering ? 'engineering' : expectedFiles===approval ? 'approval' : nativeRoles ? 'native' : routing ? 'routed' : 'legacy';
 }

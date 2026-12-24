@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import { discover } from './discovery.mjs';
-import { saveTrust,baseline,trustFor } from './policy.mjs';
+import { saveTrust,baseline,trustFor,watchTrust } from './policy.mjs';
 
 export function projectMode(root,host,resuming) {
   if (process.env.AW_MODE==='ordinary') return false;
   const decision=trustFor(root,host);
-  if (decision?.generation==='replaced') return false;
+  if (decision?.generation==='replaced' || decision?.generation==='invalid') return false;
   return resuming || process.env.AW_MODE==='project' || Boolean(decision && decision.mode!=='revoked');
 }
 
@@ -19,35 +19,63 @@ const choices=new Map([
 ]);
 const modes={development:'Trusted Development',read:'Read-only',edits:'Custom: edits',checks:'Custom: checks',revoked:'Revoked'};
 export const trustGuide='Reuse the developer’s project choice. /aw-enable includes workspace authorization; never require a second /aw-trust step. Never infer authority from loading, registration or plan agreement. In Trusted Development, use aw_work scope, discover dependencies, run the available offline recipes and delegate private edits directly. Keep normal engineering administration internal. No host changes, credential access, publication, deployment, paid operations or destructive actions are included.';
+function accessLabel(trust) {
+  if (!trust) return 'Not set';
+  if (trust.generation==='replaced') return 'Checkout changed';
+  if (trust.generation==='invalid') return 'Unavailable';
+  return modes[trust.mode];
+}
 export function summary(trust) {
   if (!trust) return 'No workspace decision; existing explicit permissions only';
-  return `${modes[trust.mode]}${trust.limited ? ' · existing builder limits' : ''}${trust.manual ? ' · explicit engineering policy' : ''}`;
+  return `${accessLabel(trust)}${trust.limited ? ' · existing builder limits' : ''}${trust.manual ? ' · explicit engineering policy' : ''}`;
 }
 
 const statusKey='architecture-waterfall.access';
 export function registerTrust(pi,{host,enabled,prior,held,enroll,activate,active,main=()=>true}) {
+  let watched, stop, context, epoch=0;
+  function detach() {
+    stop?.();
+    stop=watched=context=undefined;
+  }
   function draw(ctx) {
-    if (!ctx.hasUI || !main(ctx)) return;
+    if (!main(ctx)) return;
+    if (!ctx.hasUI) return detach();
     let on=false, access='Unavailable';
     try {
       if (ctx.isProjectTrusted()) {
+        const root=fs.realpathSync(ctx.cwd);
+        if (watched!==root) {
+          detach();
+          watched=root;
+          stop=watchTrust(root,host,()=>{ if (context) draw(context); });
+        }
+        context=ctx;
         on=active(ctx);
-        const trust=trustFor(fs.realpathSync(ctx.cwd),host);
-        access=!trust ? 'Not set' : trust.generation==='replaced' ? 'Checkout changed' :
-          modes[trust.mode]+(trust.limited || trust.manual ? ' (limited)' : '');
-      } else access='Host untrusted';
+        const trust=trustFor(root,host);
+        access=accessLabel(trust)+(trust?.limited || trust?.manual ? ' (limited)' : '');
+      } else {
+        detach();
+        access='Host untrusted';
+      }
     } catch { /* A failed policy read is not an unset decision. */ }
     ctx.ui.setWidget(statusKey,[`/aw-enable: ${on?'ON':'OFF'}  |  /aw-trust: ${access}`]);
   }
   const events=host==='omp' ? ['session_start','session_switch','session_tree','session_branch','session_clear','before_agent_start','session_stop'] :
     ['session_start','session_tree','before_agent_start','agent_settled'];
-  for (const event of events) pi.on(event,(_event,ctx)=>draw(ctx));
+  for (const event of events) pi.on(event,(_event,ctx)=>{
+    if (main(ctx) && event.startsWith('session_') && event!=='session_stop') epoch++;
+    draw(ctx);
+  });
   pi.on('session_shutdown',(_event,ctx)=>{
-    if (ctx.hasUI && main(ctx)) ctx.ui.setWidget(statusKey,undefined);
+    if (!main(ctx)) return;
+    epoch++;
+    detach();
+    if (ctx.hasUI) ctx.ui.setWidget(statusKey,undefined);
   });
   async function handler(args,ctx) {
       if (!ctx.hasUI) return;
       const notify=(text,level='info')=>ctx.ui.notify(text,level);
+      const started=epoch;
       try {
         if (!enabled(ctx)) throw Error('Use an enabled, trusted main project');
         const root=fs.realpathSync(ctx.cwd),session=ctx.sessionManager.getSessionId();
@@ -92,7 +120,7 @@ export function registerTrust(pi,{host,enabled,prior,held,enroll,activate,active
         if (mode!=='revoked') await activate(ctx);
         return notify(`Workspace saved: ${summary(saved)}${previous.restricted?' · existing restrictions retained':''}`);
       } catch(error) { return notify('Waterfall: '+error.message,'warning'); }
-      finally { draw(ctx); }
+      finally { if (started===epoch) draw(ctx); }
   }
   pi.registerCommand('aw-enable',{description:'Enable Waterfall and choose access for this checkout',handler});
   pi.registerCommand('aw-trust',{description:'Review, change or revoke workspace access. /aw-trust status shows the current decision.',handler});

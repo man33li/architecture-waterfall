@@ -1,13 +1,15 @@
 """AW_BINARY=/absolute/path/to/aw python3 tests/omp/terminal.py"""
-import errno
 import fcntl
 import os
 import pty
 import re
-import select
 import struct
+import sys
 import termios
-import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from terminal_screen import Terminal
 
 from host import Host, call, content, text
 
@@ -15,47 +17,10 @@ from host import Host, call, content, text
 PLAN = {'goal': 'Ship greeting', 'artifact': 'greet.txt', 'inputs': [], 'design': 'Plain text greeting',
         'criteria': ['Says Hello'], 'checks': ['grep -qx Hello greet.txt']}
 DONE = 'Greeting check completed.'
-# Remove OSC (including window titles) and CSI control sequences, leaving the painted rows.
-ANSI = re.compile(rb'\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]')
-
-
-def interact(host, master, scenario):
-    def expect(*labels):
-        # Only output following the last input counts. With no labels, drain to EOF on /exit.
-        deadline = time.monotonic() + 20
-        raw = bytearray()
-        visible = ''
-        while (left := deadline - time.monotonic()) > 0 and select.select([master], [], [], left)[0]:
-            host.check()
-            try:
-                data = os.read(master, 65536)
-            except OSError as error:
-                if error.errno != errno.EIO:
-                    raise
-                data = b''  # Linux PTY slave closed
-            if not data:
-                if not labels:
-                    return
-                break
-            if labels:
-                raw.extend(data)
-                visible = ANSI.sub(b'', raw).decode(errors='replace')
-                if all(label in visible for label in labels):
-                    return
-        raise AssertionError(f'Expected {labels or "EOF"} after {len(host.requests)} requests: {visible[-2500:]}')
-
-    def enter(line):
-        os.write(master, line.encode())
-        expect(line)
-        os.write(master, b'\r')
-
-    scenario(enter, expect, lambda keys: os.write(master, keys))
-    enter('/exit')
-    expect()
 
 
 def delivery(host, enter, expect, press):
-    expect('Waterfall · Idle', '/aw-enable: ON', '/aw-trust: Not set')
+    expect('Waterfall · Idle', status='/aw-enable: ON  |  /aw-trust: Not set')
     press(b'\x1ba')
     expect('No agents in this session', 'close')
     press(b'\x1b')
@@ -84,7 +49,7 @@ def delivery(host, enter, expect, press):
     press(b'\x1b[C')
     expect('Trusted Development')
     press(b'\t\r')
-    expect('Workspace saved: Trusted Development', '/aw-trust: Trusted Development (limited)')
+    expect('Workspace saved: Trusted Development', status='/aw-enable: ON  |  /aw-trust: Trusted Development (limited)')
 
 
 def session(host, scenario):
@@ -93,7 +58,10 @@ def session(host, scenario):
         fcntl.ioctl(display, termios.TIOCSWINSZ, struct.pack('HHHH', 64, 160, 0, 0))
         with host.process(stdin=display, stdout=display, stderr=display):
             display.close()
-            interact(host, tty.fileno(), scenario)
+            screen = Terminal(tty.fileno(), host=host)
+            scenario(screen.enter, screen.expect, screen.press)
+            screen.enter('/exit')
+            screen.expect()
 
 
 def main():

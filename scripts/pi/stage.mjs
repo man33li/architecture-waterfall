@@ -92,7 +92,11 @@ function stagePolicy(routed) {
 
 function copy(from, to) {
   fs.cpSync(from, to, { recursive:true, force:false, errorOnExist:true, filter:file => {
-    if (file !== from && ['.git', 'node_modules', 'target', '__pycache__'].includes(path.basename(file))) return false;
+    if (file !== from && ['.git', 'node_modules', 'target', '__pycache__'].includes(path.basename(file))) {
+      if (migrate && from===base && path.relative(base,file).startsWith('factory/workbench/'))
+        throw Error('Reconcile local workbench changes before upgrading');
+      return false;
+    }
     if (migrate && ['aw-source', 'bin/aw', 'verification'].includes(path.relative(base, file))) return false;
     if (fs.lstatSync(file).isSymbolicLink()) throw Error(`Cannot stage a symlink: ${file}`);
     return true;

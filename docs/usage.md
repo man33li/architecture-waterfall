@@ -24,6 +24,8 @@ The final answer should tell you **what you can run**, where to find it, which c
 
 Native OMP and Pi always show `/aw-enable` (ON or OFF for this session) and `/aw-trust` (the saved workspace choice) in the main terminal. `Not set` means no workspace choice; existing explicit grants still apply. An ordinary launch can show OFF alongside Trusted Development. Displaying status never enables the workflow or grants access.
 
+Access changes in another window of the same host update the status line even when idle. `Unavailable` means the saved policy cannot be validated. `Checkout changed` means the directory identity no longer matches. Neither grants access. `/aw-widget off` works even if the tracking helper is unavailable.
+
 | Installation | What to do |
 | --- | --- |
 | Native OMP or Pi | In the trusted checkout, run `/aw-enable` and choose **Waterfall + Trusted Development**, Read-only or Custom. `/aw-status` shows the current goal or Idle. |

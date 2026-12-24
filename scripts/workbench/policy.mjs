@@ -61,6 +61,57 @@ function stateDirectory() {
 function separate(root,dir) {
   return !dir.startsWith(root+'/') && dir!==root && root!=='/' && root!=='/usr' && !root.startsWith('/usr/');
 }
+const policyName=(root,host)=>host+'-'+digest(root)+'.json';
+
+// Watch the containing directory: policy publication replaces the file atomically.
+// Before first use, follow creation of missing state directories without creating them.
+export function watchTrust(root,host,changed) {
+  const dir=stateDirectory();
+  if (!separate(root,dir)) return;
+  const file=path.join(dir,policyName(root,host)+'.trust');
+  const watches=new Set();
+  let polling=false;
+  function close() {
+    for (const handle of watches) handle.close();
+    watches.clear();
+    if (polling) fs.unwatchFile(file,changed);
+    polling=false;
+  }
+  function fallback() {
+    close();
+    // A filesystem without native notifications still needs idle revocation updates.
+    fs.watchFile(file,{persistent:false,interval:1500},changed);
+    polling=true;
+  }
+  function attach() {
+    close();
+    let parent=path.dirname(path.dirname(path.dirname(dir)));
+    while (!fs.existsSync(parent) && parent!==path.dirname(parent)) parent=path.dirname(parent);
+    try {
+      for (const next of path.relative(parent,file).split(path.sep)) {
+        const leaf=parent===dir, self=path.basename(parent);
+        const handle=fs.watch(parent,{persistent:false},(event,name)=>{
+          if (!watches.has(handle)) return;
+          const moved=event==='rename' && (!name || name===self);
+          if (!moved && name && name!==next) return;
+          if (moved || (!leaf && event==='rename')) attach();
+          changed();
+        });
+        watches.add(handle);
+        handle.on('error',()=>{
+          if (!watches.has(handle)) return;
+          fallback();
+          changed();
+        });
+        parent=path.join(parent,next);
+        if (leaf || !fs.existsSync(parent)) break;
+      }
+    } catch { fallback(); }
+  }
+  attach();
+  return close;
+}
+
 function location(root,host,create=false) {
   ensure(['omp','pi'].includes(host) && fs.realpathSync(root)===root);
   const dir=stateDirectory();
@@ -68,7 +119,7 @@ function location(root,host,create=false) {
   if (create) fs.mkdirSync(dir,{recursive:true,mode:0o700});
   const st=fs.lstatSync(dir);
   ensure(st.isDirectory() && fs.realpathSync(dir)===dir && st.uid===process.getuid() && !(st.mode&0o077));
-  return path.join(dir,host+'-'+digest(root)+'.json');
+  return path.join(dir,policyName(root,host));
 }
 function identity(root) {
   const st=fs.statSync(root,{bigint:true});
@@ -90,9 +141,16 @@ export function trustFor(root,host) {
   if (!separate(root,stateDirectory())) return;
   const record=stored(root,host,'.trust');
   if (record===undefined) return;
-  if (!record || record.root!==root || record.identity!==identity(root) || record.version!==1 ||
-      !['read','development','checks','edits','revoked'].includes(record.mode) || typeof record.generation!=='string')
-    return {mode:'revoked',generation:'replaced'};
+  if (!record || record.root!==root || record.version!==1 || typeof record.identity!=='string' ||
+      !/^(?:0|[1-9]\d{0,19}):(?:0|[1-9]\d{0,19})$/.test(record.identity) ||
+      record.identity.split(':').some(part=>BigInt(part)>0xffffffffffffffffn) ||
+      !['read','development','checks','edits','revoked'].includes(record.mode) ||
+      typeof record.generation!=='string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(record.generation) ||
+      (record.mode!=='revoked' && (typeof record.limited!=='boolean' || typeof record.manual!=='boolean')) ||
+      (record.bounds!==undefined && (!record.limited || !['read','write'].every(key=>
+        Array.isArray(record.bounds?.[key]) && record.bounds[key].every(p=>typeof p==='string' && p.length)))))
+    return {mode:'revoked',generation:'invalid'};
+  if (record.identity!==identity(root)) return {mode:'revoked',generation:'replaced'};
   return record;
 }
 

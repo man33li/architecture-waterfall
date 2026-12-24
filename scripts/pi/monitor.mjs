@@ -461,6 +461,7 @@ export function registerFactory(pi,buildersAvailable) {
           if (name === 'aw-widget') {
             if (!['on','off'].includes(args.trim())) throw Error('Use /aw-widget on or off');
             hidden = args.trim() === 'off';
+            if (hidden) return draw(ctx);
           }
           refresh(ctx, { checkRetirement:true });
           if (name === 'aw-status') ctx.ui.notify(display(ctx,true).join('\n'));

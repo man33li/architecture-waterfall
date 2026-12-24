@@ -34,6 +34,37 @@ try {
       assert(!fs.existsSync(dest));
     }
     fs.writeFileSync(policy,original);
+    const workbench=path.join(copy,'factory/workbench'), rules=path.join(workbench,'policy.mjs');
+    if (fs.existsSync(rules)) {
+      const bytes=fs.readFileSync(rules);
+      fs.appendFileSync(rules,'\nthrow Error("Operator disabled this workbench");\n');
+      const modified=fs.readFileSync(rules);
+      const rejected=migrate();
+      assert.notEqual(rejected.status,0);
+      assert.match(rejected.stderr,/Reconcile local workbench changes/);
+      assert.deepEqual(fs.readFileSync(rules),modified);
+      assert(!fs.existsSync(dest));
+      fs.writeFileSync(rules,bytes);
+      const extra=path.join(workbench,'local-policy.mjs');
+      fs.writeFileSync(extra,'export const allowWrites=false;');
+      assert.match(migrate().stderr,/Reconcile local workbench changes/);
+      assert(!fs.existsSync(dest));
+      fs.unlinkSync(extra);
+      fs.unlinkSync(rules);
+      assert.match(migrate().stderr,/Reconcile local workbench changes/);
+      assert(!fs.existsSync(dest));
+      fs.writeFileSync(rules,bytes);
+      console.log('Pi migration refused changed, added and removed workbench files without changing the source.');
+    } else {
+      fs.mkdirSync(workbench);
+      fs.writeFileSync(path.join(workbench,'local.mjs'),'export const readOnly=true;');
+      const refused=migrate();
+      assert.notEqual(refused.status,0);
+      assert(!fs.existsSync(dest));
+      assert(fs.existsSync(path.join(workbench,'local.mjs')));
+      fs.rmSync(workbench,{recursive:true});
+      console.log('Legacy Pi migration refused a locally added workbench.');
+    }
     const clean=migrate();
     assert.equal(clean.status,0,clean.stderr);
     console.log('Pi migration retained custom routing and role restrictions by refusing both upgrades; clean control succeeded.');

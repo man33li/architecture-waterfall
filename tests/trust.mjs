@@ -6,6 +6,7 @@ import os from 'node:os';
 import {discover,eligible,inputsFor} from '../scripts/workbench/discovery.mjs';
 import {baseline,trustFor,saveTrust,workspaceBuilders,rightsFor} from '../scripts/workbench/policy.mjs';
 import {workspace} from '../scripts/workbench/index.mjs';
+import {digest} from '../scripts/workbench/source.mjs';
 import {projectMode,restriction,registerTrust,workspaceGuard} from '../scripts/workbench/trust.mjs';
 
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'workspace-test-'));
@@ -78,6 +79,77 @@ test('ordinary launches preserve host tools and cannot undo a restriction or sel
     if (previous===undefined) delete process.env.AW_MODE;
     else process.env.AW_MODE=previous;
   }
+});
+
+test('a malformed workspace decision is unavailable, not a replacement or a permission grant',async()=>{
+  for (const host of ['pi','omp']) {
+    const root=create('invalid-'+host,{'app.py':'print(1)'});
+    const saved=decide(root,host,'development');
+    const file=path.join(process.env.XDG_STATE_HOME,'architecture-waterfall/engineering',host+'-'+digest(root)+'.json.trust');
+    const events=new Map();
+    let row;
+    const ctx={cwd:root,hasUI:true,isProjectTrusted:()=>true,ui:{setWidget:(_,lines)=>{row=lines?.[0];}}};
+    registerTrust({on:(name,fn)=>events.set(name,fn),registerCommand(){}},
+      {host,active:()=>projectMode(root,host,true)});
+    const render=()=>events.get('session_start')({},ctx);
+    try {
+      render();
+      assert.match(row,/ON.*Trusted Development/);
+      for (const patch of [{mode:'unsupported'},{version:2},{generation:'replaced'},{identity:null},
+        {identity:'0'+saved.identity},{identity:'0:18446744073709551616'},{root:root+'-other'}]) {
+        fs.writeFileSync(file,JSON.stringify({...saved,...patch}));
+        render();
+        assert.match(row,/OFF.*Unavailable/);
+        assert.equal(workspaceGuard(ctx,host,{toolName:'write'},false).block,true);
+        assert(!rightsFor(root,host,'reviewer') && !workspaceBuilders(root,host));
+      }
+      fs.writeFileSync(file,'{');
+      render();
+      assert.match(row,/OFF.*Unavailable/);
+      assert.equal(workspaceGuard(ctx,host,{toolName:'write'},false).block,true);
+      fs.writeFileSync(file,JSON.stringify(saved));
+      fs.renameSync(root,root+'-old');
+      fs.mkdirSync(root);
+      render();
+      assert.match(row,/OFF.*Checkout changed/);
+      assert.equal(workspaceGuard(ctx,host,{toolName:'write'},false),undefined);
+      assert(!rightsFor(root,host,'reviewer') && !workspaceBuilders(root,host));
+    } finally {events.get('session_shutdown')({},ctx);}
+  }
+});
+
+test('idle decision updates follow a replaced state directory and detach on shutdown',async()=>{
+  const previous=process.env.XDG_STATE_HOME;
+  const state=path.join(dir,'watch-parent/state'), root=create('watch-root',{'app.py':'pass'});
+  process.env.XDG_STATE_HOME=state;
+  const events=new Map();
+  let row, resolve;
+  const ctx={cwd:root,hasUI:true,isProjectTrusted:()=>true,ui:{setWidget:(_,lines)=>{
+    row=lines?.[0];
+    resolve?.(row);
+  }}};
+  registerTrust({on:(name,fn)=>events.set(name,fn),registerCommand(){}},{host:'pi',active:()=>false});
+  try {
+    decide(root,'pi','read');
+    events.get('session_start')({},ctx);
+    assert.match(row,/OFF.*Read-only/);
+    for (const [name,mode,label] of [['architecture-waterfall','development','Trusted Development'],
+                                    ['architecture-waterfall/engineering','revoked','Revoked'],
+                                    ['','read','Read-only'],['..','checks','Custom: checks']]) {
+      const update=new Promise(done=>{resolve=value=>{if (value?.endsWith(label)) done(value);};});
+      fs.renameSync(path.join(state,name),path.join(dir,mode+'-prior'));
+      decide(root,'pi',mode);
+      let timer;
+      try {
+        const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Idle widget still shows '+row)),4000);});
+        assert.equal(await Promise.race([update,timeout]),'/aw-enable: OFF  |  /aw-trust: '+label);
+      } finally {clearTimeout(timer);}
+    }
+  } finally {
+    events.get('session_shutdown')({},ctx);
+    process.env.XDG_STATE_HOME=previous;
+  }
+  assert.equal(row,undefined);
 });
 
 test('ordinary Pi retains lifecycle controls, not delegation or writes, under existing restrictions',()=>{
