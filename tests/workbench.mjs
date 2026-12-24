@@ -74,6 +74,22 @@ test('fixed engineering commands fail closed, no cross-role access, no host file
   await assert.rejects(local().execute({op:'log',id:'large'}),/ENOENT/);
 });
 
+test('approved document IDs are independent of the source snapshot size',async t=>{
+  const docs=fs.mkdtempSync(path.join(root,'documents-'));
+  t.after(()=>fs.rmSync(docs,{recursive:true,force:true}));
+  for (let i=0;i<257;i++) fs.writeFileSync(path.join(docs,i+'.js'),'');
+  const url='https://example.org/reference';
+  approve({reviewer:{read:[path.basename(docs)+'/'],documents:{guide:url}}});
+  const fetch=t.mock.method(globalThis,'fetch',async (target,options)=>{
+    assert.equal(target,url);assert.equal(options.redirect,'error');assert.equal(options.credentials,'omit');
+    return new Response('reference text',{headers:{'content-type':'text/plain'}});
+  });
+  const reviewer=view('reviewer');
+  await assert.rejects(reviewer.execute({op:'document',id:'other'}),/No approved document/);
+  const doc=await reviewer.execute({op:'document',id:'guide'});
+  assert.equal(doc.rows[0].text,'reference text');assert.equal(fetch.mock.callCount(),1);
+});
+
 test('approved build can use declared system modules but not host-local paths',async()=>{
   const version=execFileSync('/usr/bin/cmake',['--version'],{encoding:'utf8'}).match(/cmake version (\d+\.\d+)/)[1];
   const modules='cmake-'+version;

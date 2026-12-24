@@ -182,6 +182,7 @@ try {
       if (routed!=='engineering') applyPatch('workbench.patch');
       applyPatch('trust.patch');
     }
+    applyPatch('commands.patch');
     const entry=path.join(dest,'extension.mjs');
     if (routed==='projects') fs.copyFileSync(path.join(here,'entry.mjs'),entry);
     else {

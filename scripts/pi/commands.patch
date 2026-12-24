@@ -1,0 +1,5 @@
+--- a/native-host.mjs
++++ b/native-host.mjs
+@@ -142,1 +142,1 @@
+-          if (generation) newPrivate(path.dirname(reserved),'engineering.json',JSON.stringify({generation,commands}));
++          if (generation) newPrivate(path.dirname(reserved),'engineering.json',JSON.stringify({generation,commands:p.options.builderLane.commands}));

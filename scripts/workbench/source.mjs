@@ -35,7 +35,7 @@ export function snapshot(root,file) {
 export function sourceText(root,file) { return snapshot(root,file).text; }
 
 // Resolve requested trees before the host reserves the exact files, not afterwards.
-export function expand(root,inputs,write,allowed,mode='tree',include,limit=256) {
+export function expand(root,inputs,write,allowed,mode='tree',include,limit=256,seed) {
   if (include && inputs.some(f=>!f.endsWith('/') && (!covers(allowed,f) || !include(f)))) throw Error('Not an eligible development file');
   const dirs=inputs.filter(f=>f.endsWith('/'));
   if (!dirs.length && mode==='tree') return inputs;
@@ -74,6 +74,10 @@ export function expand(root,inputs,write,allowed,mode='tree',include,limit=256) 
   }
   if (mode==='tree') for (const f of available) files.add(f);
   else if (mode==='imports') {
+    if (seed) {
+      for (const file of allowed) if (!file.endsWith('/') && include(file) && !targets.has(file)) available.add(file);
+      for (const file of available) if (seed(file)) files.add(file);
+    }
     const pending=[...new Set([...files,...write.filter(f=>fs.existsSync(path.join(root,sourceName(f))))])];
     const pattern=/(?:\bfrom\s*|\bimport\s*(?:\(\s*)?|\brequire\s*\(\s*|#\s*include\s*)['"]([^'"\n]+)['"]/g;
     let bytes=0;
@@ -86,8 +90,10 @@ export function expand(root,inputs,write,allowed,mode='tree',include,limit=256) 
         const base=path.posix.join(path.posix.dirname(f),spec);
         const ext=path.extname(base);
         const alternatives={'.js':['.ts','.tsx','.d.ts'],'.mjs':['.mts','.d.mts'],'.cjs':['.cts','.d.cts']}[ext];
-        const choices=alternatives ? [...alternatives.map(s=>base.slice(0,-ext.length)+s),base] :
-          ['','.ts','.js','.tsx','.jsx','/index.ts','/index.js'].map(s=>base+s);
+        const runtime=/\.[cm]?jsx?$/.test(f);
+        const choices=alternatives ? [base,...alternatives.map(s=>base.slice(0,-ext.length)+s)] :
+          (runtime ? ['','.js','/index.js','.ts','.tsx','.jsx','/index.ts'] :
+            ['','.ts','.js','.tsx','.jsx','/index.ts','/index.js']).map(s=>base+s);
         const file=choices.find(p=>available.has(p));
         if (file && !files.has(file)) { files.add(file);pending.push(file); }
       }

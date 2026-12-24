@@ -111,6 +111,11 @@ const widget = {
   'factory/monitor.mjs':'a2ac7b0403e46de564b2d8d4ffe5eeb53180fbd698474046f993f121d81b051b',
 };
 
+const status = {
+  ...widget,
+  'factory/monitor.mjs':'fbcb55aa4416866ee8c772532abd0acfc2f3ea5880b6f2cb76328d65cb66e1e7',
+};
+
 // SHA-256 of the sorted sha256sum manifest of each published workbench.
 const workbenches=new Map([
   [engineering,'0cf4d50e4c5f790cbf207e90aa18b7e7e50973ee2f94034a6a86fe309d8c0039'],
@@ -119,6 +124,7 @@ const workbenches=new Map([
   [discovery,'3aacc62a9f21f9fa849d5e4eee4e1475dbd79d227e4ffe974f944b4b715c416f'],
   [review,'53568b32295bd910a5f953e78332d539e2cadcfe7ea9876308b0984c4cec8bd7'],
   [widget,'8b2b0bf37ac9d45b4b47a8171ea046c68798d4f6631fcfd05c755b0ae5bd2d98'],
+  [status,'7c1c5c66aacf8124594a69b56fd1b2b3d6ee7a8c7cc827433d967cfa15d11641'],
 ]);
 
 function checkWorkbench(root,expected) {
@@ -137,7 +143,8 @@ function checkWorkbench(root,expected) {
 function projectRelease(root) {
   const hash=file=>createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex');
   const entry=hash('extension.mjs');
-  if (entry===widget['extension.mjs']) return widget;
+  if (entry===widget['extension.mjs'])
+    return hash('factory/monitor.mjs')===status['factory/monitor.mjs'] ? status : widget;
   if (entry===review['extension.mjs']) return review;
   return hash('factory/grants.mjs')===discovery['factory/grants.mjs'] ? discovery : projects;
 }
@@ -173,6 +180,6 @@ export function checkRoles(root, codemode) {
   const bridge = fs.readFileSync(path.join(root, 'factory/pi-path-api.mjs'), 'utf8');
   if (bridge !== `export { readCandidates, resolveToCwd } from ${JSON.stringify(api)};\n`)
     throw Error('Unexpected Pi path API bridge in roles release');
-  if ([projects,discovery,review,widget].includes(expectedFiles)) return 'projects';
+  if ([projects,discovery,review,widget,status].includes(expectedFiles)) return 'projects';
   return expectedFiles===trust ? 'trust' : expectedFiles===engineering ? 'engineering' : expectedFiles===approval ? 'approval' : nativeRoles ? 'native' : routing ? 'routed' : 'legacy';
 }

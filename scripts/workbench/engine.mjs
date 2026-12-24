@@ -1,21 +1,26 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
-import { digest, sourceName } from './source.mjs';
+import { spawn,execFileSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import {repositoryProxy,relay} from './repositories.mjs';
+import { digest, sourceName, sourceText } from './source.mjs';
+import { resource, setup } from './resources.mjs';
 import { runtimes } from './policy.mjs';
 import { screen } from './discovery.mjs';
 
 const MiB=1024*1024;
-function sandbox(dir,argv,seconds,bytes,assets=[]) {
-  const scratch=Math.min(512,Math.max(32,Math.ceil(bytes/MiB)*8));
+function sandbox(dir,argv,seconds,bytes,assets=[],prepared,socket) {
+  const gradle=prepared && fs.existsSync(path.join(prepared,'jdk'));
+  const scratch=gradle ? 3072 : prepared ? 1536 : Math.min(512,Math.max(32,Math.ceil(bytes/MiB)*8));
   return ['--unshare-all','--unshare-user','--die-with-parent','--new-session','--disable-userns','--cap-drop','ALL','--clearenv',
     ...runtimes.flatMap(name=>['--ro-bind-try','/usr/'+name,'/usr/'+name]),
     ...assets.flatMap(name=>['--ro-bind',name,name]),
+    ...(prepared ? ['--ro-bind',prepared,'/prepared'] : []),
+    ...(socket ? ['--ro-bind',socket,'/repositories'] : []),
     '--symlink','usr/bin','/bin','--symlink','usr/lib','/lib','--symlink','usr/lib64','/lib64',
     '--proc','/proc','--dev','/dev','--size',String(scratch*MiB),'--tmpfs','/tmp','--ro-bind',dir,'/work','--chdir','/work',
     '--setenv','HOME','/tmp','--setenv','PATH','/usr/bin:/bin','--setenv','LC_ALL','C.UTF-8','--',
-    '/usr/bin/prlimit','--core=0','--nofile=512','--fsize='+scratch*MiB,'--cpu='+seconds,'--',...argv];
+    '/usr/bin/prlimit','--core=0',gradle?'--nofile=4096':'--nofile=512','--fsize='+scratch*MiB,'--cpu='+seconds,'--',...argv];
 }
 
 // Servers see only a frozen copy. Never forward server requests for edits, commands or client resources.
@@ -58,13 +63,14 @@ function language(server,req,send,done) {
   };
 }
 
-function execute(args,seconds,signal,server,req,current) {
+function execute(args,seconds,signal,server,req,current,gradle=false,archive) {
   return new Promise((resolve,reject)=>{
     signal?.throwIfAborted();
-    const child=spawn('/usr/bin/systemd-run',['--user','--scope','--quiet','--expand-environment=no','-p','TasksMax=64','-p','MemoryMax=2G',
+    const child=spawn('/usr/bin/systemd-run',['--user','--scope','--quiet','--expand-environment=no','-p',gradle?'TasksMax=192':'TasksMax=64','-p',gradle?'MemoryMax=4G':'MemoryMax=2G',
       '-p',`RuntimeMaxSec=${seconds+2}s`,'--','/usr/bin/bwrap',...args],
       {env:{XDG_RUNTIME_DIR:`/run/user/${process.getuid()}`},cwd:'/',stdio:['pipe','pipe','pipe']});
     const chunks=[];
+    let archiveBytes=0;
     let length=0,reason,answer,handle,buffer=Buffer.alloc(0);
     const stop=error=>{reason ??= error; child.kill('SIGKILL');};
     const abort=()=>stop('Aborted');
@@ -81,7 +87,15 @@ function execute(args,seconds,signal,server,req,current) {
       chunks.push(data);
     };
     child.stderr.on('data',collect);
-    if (!server) { child.stdin.end();child.stdout.on('data',collect); }
+    if (archive!==undefined) {
+      child.stdin.end();
+      child.stdout.on('data',data=>{
+        if (reason) return;
+        if ((archiveBytes+=data.length)>1024*MiB) return stop('Dependency archive exceeds 1 GiB');
+        try { if (fs.writeSync(archive,data)!==data.length) stop('Dependency archive write incomplete'); }
+        catch { stop('Cannot save dependency archive'); }
+      });
+    } else if (!server) { child.stdin.end();child.stdout.on('data',collect); }
     else {
       handle=language(server,req,data=>child.stdin.write(data),value=>{answer=value;child.kill('SIGKILL');});
       child.stdout.on('data',data=>{
@@ -112,6 +126,42 @@ function execute(args,seconds,signal,server,req,current) {
   });
 }
 
+const disposable='mkdir /tmp/project; cp -R /work/. /tmp/project; cd /tmp/project; export HOME=/tmp PYTHONDONTWRITEBYTECODE=1 npm_config_offline=true GOCACHE=/tmp/cache;';
+
+// Only the standalone main-shell command calls this path. Neither the workbench
+// schema nor a worker recipe accepts a network option or a writable host mount.
+export async function primeGradle(root,files,prepared,temp,task,current) {
+  const dir=path.join(temp,'inputs'), socket=path.join(temp,'repositories'), archive=path.join(temp,'modules.tar');
+  if (files.size>256) throw Error('Narrow Gradle setup to 256 source files');
+  for (const [file,text] of files) {
+    const target=path.join(dir,sourceName(file));
+    fs.mkdirSync(path.dirname(target),{recursive:true,mode:0o700});
+    fs.writeFileSync(target,text,{mode:0o600,flag:'wx'});
+  }
+  const command=['/usr/bin/bash','--noprofile','--norc','-ec',
+    `${disposable} ${setup.gradle}
+     /usr/bin/python3 -I -c "$1" "$2" >&2
+     mkdir -p "$GRADLE_USER_HOME/caches/modules-2"
+     exec /usr/bin/tar --exclude='*.lock' --exclude=gc.properties -C "$GRADLE_USER_HOME/caches" -cf - modules-2`,
+    'aw',relay,task];
+  current();
+  const close=await repositoryProxy(socket);
+  try {
+    const fd=fs.openSync(archive,'wx',0o600);
+    let result;
+    try { result=await execute(sandbox(dir,command,600,0,[],prepared,socket),600,undefined,undefined,{},current,true,fd); }
+    finally { fs.closeSync(fd); }
+    current();
+    if (!result.passed) {
+      screen(result.output);
+      throw Error('Gradle dependency preparation failed: '+result.output.slice(-4096));
+    }
+    for (const [file,text] of files) if (sourceText(root,file)!==text) throw Error('Inputs changed during Gradle preparation');
+    execFileSync('/usr/bin/python3',['-I',fileURLToPath(new URL('./extract.py',import.meta.url)),archive,path.join(prepared,'cache/modules-2')],
+      {env:{PATH:'/usr/bin:/bin'},timeout:60000,stdio:'ignore'});
+  } finally { close(); }
+}
+
 export async function engine(view,req,signal) {
   const {rights,files,read,allowed,reject}=view;
   if (!rights) throw Error('No engineering grant');
@@ -122,7 +172,7 @@ export async function engine(view,req,signal) {
   if (!selected.length || (server && !selected.includes(req.path))) throw Error('No matching authorized input');
   const start=performance.now();
   const dir=fs.mkdtempSync('/tmp/aw-engine-');
-  let bytes=0,report;
+  let bytes=0,report,prepared;
   try {
     const inputs=new Map();
     for (const file of selected) {
@@ -137,15 +187,18 @@ export async function engine(view,req,signal) {
       if (server && file===req.path) req={...req,text};
     }
     const seconds=rule?.seconds ?? 30;
+    prepared=resource(view.root,view.host,rights,rule,inputs);
+    if (rule?.stack==='gradle' && !prepared) throw Error('Main must prepare Gradle wrapper resources before offline checks');
     const setupMs=performance.now()-start;
-    const argv=(rule ?? server).argv;
+    const argv=prepared && req.id==='python-deps' ? ['/usr/bin/python3','-m','unittest','discover'] : (rule ?? server).argv;
     // Project scripts and package managers can write only in the disposable copy.
     const command=rule?.disposable ? ['/usr/bin/bash','--noprofile','--norc','-ec',
-      'mkdir /tmp/project; cp -R /work/. /tmp/project; cd /tmp/project; export HOME=/tmp PYTHONDONTWRITEBYTECODE=1 npm_config_offline=true GOCACHE=/tmp/cache; exec "$@"',
+      `${disposable} ${prepared ? setup[rule.stack] : ''} exec "$@"`,
       'aw',...argv] : argv;
     view.current();
-    const result=await execute(sandbox(dir,command,seconds,bytes,rights.assets),seconds,signal,server,req,view.current);
+    const result=await execute(sandbox(dir,command,seconds,bytes,rights.assets,prepared?.dir),seconds,signal,server,req,view.current,rule?.stack==='gradle');
     view.current();
+    prepared?.current();
     for (const [file,hash] of inputs) if (digest(read(file))!==hash) throw Error('Inputs changed while running; discard this result');
     screen(result);
     reject(result);
@@ -160,8 +213,13 @@ export async function engine(view,req,signal) {
       result.truncated=true;
     }
     if (JSON.stringify(result.answer ?? '').length>32000) throw Error('Narrow the language query');
+    if (result.passed && rights.automatic && ['node-test','ts-test'].includes(req.id) &&
+        /(?:^|\n)(?:ℹ |# )?tests 0(?:\n|$)/.test(result.output))
+      throw Error('No tests ran; include the test files in the assignment');
     report={...result,kind:rule?.kind ?? req.op,files:inputs.size,bytes,setupMs,seconds};
-  } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+  } finally {
+    try { prepared?.release(); } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+  }
   report.elapsedMs=performance.now()-start;
   return report;
 }

@@ -226,11 +226,15 @@ export function rightsFor(root,host,role,versionOnly=false) {
   if (manual && (manual.identity!==identity(root) || manual.root!==root || !Object.hasOwn(manual.roles,role))) return;
   if (!trust) return manual && {...manual.roles[role],generation:manual.generation};
   if (!manual && trust.manual) return;
-  const generation=digest(trust.generation+(manual?.generation ?? ''));
+  const registry=process.env.PI_WORKFLOW_LANES ?? path.join(os.homedir(),'.local/state/pi-workflow-lanes');
+  const restricted=host==='pi' && (Boolean(process.env.PI_WORKFLOW_BUILDER_POLICY) ||
+    fs.existsSync(path.join(registry+'.projects',digest(root)+'.json')));
+  const generation=digest(trust.generation+(manual?.generation ?? '')+(restricted?'restricted':''));
   if (versionOnly) return {generation};
   const source=manual?.roles[role] ?? discover(root,trust.bounds);
   const execute=['development','checks'].includes(trust.mode);
   return {read:source.read,inputs:source.inputs,generation,automatic:!manual,
+    provision:trust.mode==='development' && !manual && !trust.limited && !trust.bounds && !restricted && checkers.has(role),
     language:execute ? source.language : undefined,assets:source.assets,
     documents:trust.mode==='development' ? source.documents : undefined,
     commands:execute && checkers.has(role) ? source.commands : undefined};

@@ -18,7 +18,7 @@ const choices=new Map([
   ['Revoke Waterfall workspace access','revoked'],
 ]);
 const modes={development:'Trusted Development',read:'Read-only',edits:'Custom: edits',checks:'Custom: checks',revoked:'Revoked'};
-export const trustGuide='Reuse the developer’s project choice. /aw-enable includes workspace authorization; never require a second /aw-trust step. Never infer authority from loading, registration or plan agreement. In Trusted Development, use aw_work scope, discover dependencies, run the available offline recipes and delegate private edits directly. Keep normal engineering administration internal. No host changes, credential access, publication, deployment, paid operations or destructive actions are included.';
+export const trustGuide='Reuse the /aw-enable choice; no second /aw-trust step. In Trusted Development main proactively prepares declared dependencies, local tools and approved caches through the normal host shell within existing authority. Use aw_work scope preparation: node <program> <host> <stack> --help. Prefer project wrappers. No recipes is not a ban on authorized main work. Workers use only scoped offline checks. Activation alone grants no network, credential, system, paid, destructive or publication rights.';
 function accessLabel(trust) {
   if (!trust) return 'Not set';
   if (trust.generation==='replaced') return 'Checkout changed';
@@ -92,6 +92,7 @@ export function registerTrust(pi,{host,enabled,prior,held,enroll,activate,active
           'Selecting access enables Waterfall for this checkout on this host. Use AW_MODE=ordinary for one ordinary launch.',
           'Recommended: Trusted Development. Remember until changed or revoked.',
           'Eligible source and shared findings; private edits, offline builds, tests, diagnostics and disposable app checks.',
+          'Trusted Development: main can prepare dependencies and local tools under existing host permissions. Workers reuse scoped resources offline.',
           'Development and checks can run project code inside the sandbox. New eligible sources and tools are discovered automatically. Host permissions are separate.',
           'No credentials, deployment, host changes, paid or destructive actions. Existing restrictions remain.',
           `Detected: ${scope.stacks.join(', ') || 'source only'}. Unavailable: ${scope.missing.join(', ') || 'none detected'}.`,

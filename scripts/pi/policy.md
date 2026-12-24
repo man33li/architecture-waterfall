@@ -1,5 +1,7 @@
 ## Product tracking in Pi
 
+Main prepares missing declared dependencies and local tools under existing host permissions. Use `aw_work` scope to find the preparation program, then the ordinary authorized shell; favor the project's Gradle wrapper over system Gradle. No worker recipe does not mean main is blocked. Use only scoped offline resources in private checks. Preparation alone never proves a build.
+
 Use `aw_work` for approved source discovery, shared findings and isolated engineering. In `options.builderLane.files` use exact inputs or a granted directory ending in `/`; `discovery:"imports"` selects local imports rather than copying the tree. Writes and creates stay exact. Assign approved engineering IDs in `options.builderLane.commands`, separately from `tests`. Scope requests never grant commands. Prefer a small workspace, check `memory` before repeating discovery and use `share` for source-backed pointers. Main can attach a vetted nonsecret note to an approved shared file.
 
 Waterfall is active. Reuse the developer's `/aw-enable` choice without a follow-up trust command. Use `intent:"deliver"` for implementation or `intent:"plan"` for planning only. Reuse existing rights, including for small tasks. No routine permission questions. Do not request worker manifests or infer authority from agreement. Automatic recipes are available to eligible workers without per-lane command lists.

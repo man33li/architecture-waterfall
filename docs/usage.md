@@ -166,6 +166,12 @@ Use an exact path or subtree for targeted reads and searches even under explicit
 
 `heavy:true` jobs share a smaller CPU and free-memory allowance inside the normal swarm ceiling. Light jobs can continue while a compiler slot is occupied. Job `elapsedMs` includes scheduling and delivery, not just model time. Engineering results include workspace size, setup and elapsed time. A timed-out check or missing runtime is not success. Continue other authorized work; don't grant new permissions to fix a failed check.
 
+## Prepare a development environment
+
+In Trusted Development, main should set up declared dependencies, local tools and authorized caches as part of delivery, without asking you to administer workers. Existing host permissions still apply. Missing automatic recipes are not a ban on main's authorized shell. For example, ask: “Use the Gradle wrapper, prepare the declared Android dependencies locally and run the debug build. Don't change system defaults or sign a release.”
+
+Both native hosts expose [main-only preparation and offline reuse](../scripts/FACTORY.md#preparing-dependencies-and-local-tools) through `aw_work scope`. Worker checks stay offline. System installation, license acceptance, signing, publication and unapproved network access are separate decisions.
+
 ## Control delegated work
 
 Confirm the project path and access together in **`/aw-enable`**. Cancel keeps current access. No second command is required. `/aw-trust status` shows the decision; use `/aw-trust` to change it or revoke workspace access. A replacement checkout does not inherit development authority. Registration, opening a folder, planning and ordinary agreement grant nothing.

@@ -104,12 +104,12 @@ On both hosts `/aw-enable` offers **Waterfall + Trusted Development** and narrow
 
 **Stock Pi:** use the [portable skill](manual-install.md) and invoke `/skill:architecture-waterfall`. The native overlay is not a self-contained Pi package. A stock install cannot be converted by pointing `pi -e` at `scripts/pi/`.
 
-**Existing native Waterfall:** resolve the existing loader's target to identify the active release. This migration supports **Pi 1.11.0 efficiency, Code Mode, 641e8c81f8 routing, 6b9d4720ad native, c5feed0b02 swarm, abb6f5f085 engineering, 92b05b7ddb trust, 1bf2f846e7 projects, 70adfca273 discovery, 5d9ce95dcd review or 1dff1e3776 widget releases** with the managed install, `pi-subagents` 0.91.0 and profiles. Keep the existing workflow lane registry and custom loader logic; change only the import path. For earlier bases see [Pi staging and verification](../scripts/FACTORY.md#pi-staging-and-verification). Staging rejects customized workbench files, routing and role guidance. Reconcile changes on a private copy; never bypass compatibility checks. The terminal trials require PyGObject, GTK 4 and VTE 3.91.
+**Existing native Waterfall:** resolve the existing loader's target to identify the active release. This migration supports **Pi 1.11.0 efficiency, Code Mode, 641e8c81f8 routing, 6b9d4720ad native, c5feed0b02 swarm, abb6f5f085 engineering, 92b05b7ddb trust, 1bf2f846e7 projects, 70adfca273 discovery, 5d9ce95dcd review, 1dff1e3776 widget or 88fa40c72c status releases** with the managed install, `pi-subagents` 0.91.0 and profiles. Keep the existing workflow lane registry and custom loader logic; change only the import path. For earlier bases see [Pi staging and verification](../scripts/FACTORY.md#pi-staging-and-verification). Staging rejects customized workbench files, routing and role guidance. Reconcile changes on a private copy; never bypass compatibility checks. The terminal trials require PyGObject, GTK 4 and VTE 3.91.
 
 ```sh
 cd "$SOURCE"
 ACTIVE_RELEASE=/absolute/path/to/your/active/efficiency-release
-DEST="$(dirname "$ACTIVE_RELEASE")/waterfall-widget-v2"
+DEST="$(dirname "$ACTIVE_RELEASE")/waterfall-dependencies-v1"
 export AW_BINARY AW_EFFICIENCY_BASE="$ACTIVE_RELEASE"
 node scripts/pi/stage.mjs --codemode "$ACTIVE_RELEASE" "$AW_BINARY" "$DEST"
 python3 -B tests/pi/activation_trial.py

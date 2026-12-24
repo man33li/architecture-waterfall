@@ -4,8 +4,9 @@ import { sourceName,sourceText,covers,expand } from './source.mjs';
 
 const manifests=new Set(['package.json','package-lock.json','tsconfig.json','pyproject.toml','requirements.txt','setup.cfg',
   'Cargo.toml','Cargo.lock','CMakeLists.txt','Makefile','pubspec.yaml','pubspec.lock','settings.gradle','settings.gradle.kts',
-  'build.gradle','build.gradle.kts','gradle.properties','AndroidManifest.xml','go.mod','go.sum']);
-const code=/\.(?:ts|tsx|mts|cts|js|mjs|cjs|jsx|py|pyi|rs|c|cc|cpp|cxx|h|hpp|java|kt|kts|dart|go|css|html|xml|sh|cmake)$/i;
+  'build.gradle','build.gradle.kts','gradle.properties','AndroidManifest.xml','go.mod','go.sum',
+  'gradlew','gradle-wrapper.properties','gradle.lockfile','libs.versions.toml']);
+const code=/\.(?:ts|tsx|mts|cts|js|mjs|cjs|jsx|py|pyi|rs|c|cc|cpp|cxx|h|hpp|java|kt|kts|aidl|gradle|groovy|dart|go|css|html|xml|sh|cmake)$/i;
 const protectedPart=/^(?:tests?|__tests__|specs?|fixtures?|snapshots?|acceptance|oracles?|evidence|verification|tasks|benchmarks?|ci|deploy(?:ment)?|production|infra|signing|keys?|config|private|auth|certs?|androidTest)$/i;
 const sensitive=/(?:^|[-_.])(?:secrets?|credentials?|oauth|passwords?|keystores?|signing|production|deploy|local|private|certificates?|tokens?|apikeys?|api[-_]?keys?|id_rsa|id_ed25519)(?:[-_.]|$)/i;
 const evidence=/(?:^|[-_.])(?:tests?|specs?|snapshots?|oracle|acceptance|fixture|evidence|verify)(?:[-_.]|$)/i;
@@ -44,8 +45,12 @@ export function inputsFor(root,read,write,grant,mode) {
   if (!grant.automatic) return expand(root,explicit,write,grant.read,mode);
   if (explicit.length) return expand(root,explicit,write,grant.read,mode,automaticInput);
   const sources=grant.read.filter(f=>!write.includes(f));
+  if (sources.includes('gradlew') || mode==='tree') return expand(root,sources,write,grant.read,'tree',automaticInput);
+  const npm=sources.includes('package-lock.json');
   const required=sources.filter(f=>f.endsWith('/') || manifests.has(f));
-  return expand(root,required,write,grant.read,'imports',automaticInput);
+  return expand(root,required,write,grant.read,'imports',automaticInput,256,file=>
+    file.split('/').some(part=>evidence.test(part)) || /(?:^|\/)test_|(?:Test|Tests|Spec)\./.test(file) ||
+    (npm && file.endsWith('/package.json')));
 }
 
 function available(name) {
@@ -86,9 +91,10 @@ export function discover(root,prior) {
   const has=f=>inputs.includes(f);
   const stacks=[],missing=[],commands={},assets=[];
   let language;
+  let stack;
   const add=(id,kind,tool,args,seconds=90)=>{
     if (!available(tool)) {missing.push(tool);return;}
-    commands[id]={kind,argv:['/usr/bin/'+tool,...args],seconds,disposable:true};
+    commands[id]={kind,argv:['/usr/bin/'+tool,...args],seconds,disposable:true,...(stack ? {stack} : {})};
   };
   const script=(id,kind,body,seconds)=>add(id,kind,'bash',['--noprofile','--norc','-ec',body],seconds);
   const server=(tool,languageId,args=[])=>{
@@ -122,6 +128,7 @@ export function discover(root,prior) {
       catch { missing.push('valid package.json'); }
     }
     const npm=has('package-lock.json') && available('npm');
+    if (npm) stack='npm';
     const setup=npm ? 'npm ci --offline --ignore-scripts --no-audit --no-fund; ' : '';
     if (npm) script('dependencies','build',setup,120);
     if (has('tsconfig.json') || hasCode(/\.[cm]?tsx?$/)) {
@@ -146,8 +153,10 @@ export function discover(root,prior) {
     for (const key of ['build','test','smoke','debug']) if (typeof scripts[key]==='string' && available('npm'))
       script('npm-'+key,key==='build'?'build':key==='debug'?'debug':'test',setup+'npm --offline run '+key,180);
   }
+  stack=undefined;
   if (has('pyproject.toml') || has('requirements.txt') || hasCode(/\.py$/)) {
     stacks.push('Python');
+    if (has('requirements.txt')) stack='python';
     add('python-build','build','python3',['-m','compileall','-q','.']);
     add('python-test','test','python3',['-m','unittest','discover']);
     add('python-debug','debug','python3',['-X','dev','-m','unittest','discover']);
@@ -157,9 +166,11 @@ export function discover(root,prior) {
   }
   if (has('Cargo.toml') || hasCode(/\.rs$/)) {
     stacks.push('Rust');
+    stack='cargo';
     for (const op of ['build','test','check']) add('cargo-'+op,op==='test'?'test':'build','cargo',[op,'--locked','--offline'],300);
     server('rust-analyzer','rust');
   }
+  stack=undefined;
   if (has('CMakeLists.txt') || hasCode(/\.(?:c|cc|cpp|h|hpp)$/)) {
     stacks.push('C/C++');
     if (has('CMakeLists.txt') && available('cmake')) {
@@ -176,16 +187,28 @@ export function discover(root,prior) {
     server('clangd','cpp');
   }
   if (has('Makefile')) {stacks.push('Make');add('make-build','build','make',['-j2'],300);add('make-test','test','make',['test'],300);}
-  if (has('go.mod')) {stacks.push('Go');add('go-test','test','go',['test','./...'],180);server('gopls','go');}
+  if (has('go.mod')) {stack='go';stacks.push('Go');add('go-test','test','go',['test','./...'],180);server('gopls','go');}
   if (has('pubspec.yaml')) {
     stacks.push('Dart/Flutter');
+    stack='pub';
     for (const tool of ['dart','flutter']) if (available(tool)) script(tool+'-test','test',tool+' pub get --offline; '+tool+' test',300);
     if (!available('dart') && !available('flutter')) missing.push('Dart/Flutter SDK');
     server('dart','dart',['language-server','--protocol=lsp']);
   }
   if (inputs.some(f=>/^(build|settings)\.gradle(\.kts)?$/.test(f))) {
     stacks.push('Gradle/Android');
-    for (const task of ['assembleDebug','test','lint']) add('gradle-'+task,task==='test'?'test':'build','gradle',['--offline','--no-daemon',task],600);
+    stack=undefined;
+    const wrapper=has('gradlew') && covers(inputs,'gradle/wrapper/gradle-wrapper.properties') &&
+      ['gradle/wrapper/gradle-wrapper.jar','gradle/wrapper/gradle-wrapper.properties'].every(file=>
+      fs.lstatSync(path.join(root,file),{throwIfNoEntry:false})?.isFile() && fs.realpathSync(path.join(root,file))===path.join(root,file));
+    for (const task of ['assembleDebug','test','lint']) {
+      const id='gradle-'+task, kind=task==='test'?'test':'build';
+      if (wrapper) {
+        commands[id]={kind,argv:['/usr/bin/sh','gradlew','--offline','--no-daemon','--max-workers=2',task],
+          seconds:600,stack:'gradle',disposable:true};
+      } else if (!has('gradlew')) add(id,kind,'gradle',['--offline','--no-daemon',task],600);
+    }
+    if (has('gradlew') && !wrapper) missing.push('complete Gradle wrapper');
     server('kotlin-language-server','kotlin');
   }
   return {read:files,inputs,write,stacks,missing:[...new Set(missing)],commands,language,assets};

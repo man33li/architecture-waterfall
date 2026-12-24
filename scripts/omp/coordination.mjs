@@ -103,7 +103,7 @@ function registerMain(pi, host) {
       checkMain(host, ctx);
       const run = host.session(ctx), current = lanes(host.root).filter(l => l.run === run);
       const ready = new Map();
-      for (const {name, read=[], write=[], create=[], tests=[],commands=[],discovery} of args.lanes) {
+      for (const {name, read=[], write=[], create=[], tests=[],commands,discovery} of args.lanes) {
         if (ready.has(name) || current.some(l => l.scope?.name === name)) throw Error(`Already assigned: ${name}`);
         if (!write.length && !create.length) throw Error('Use a read-only role for non-writers');
         const scope = {name, read:read.filter(f => !write.includes(f) && !f.endsWith('/')), write, create, tests,commands,
@@ -220,7 +220,7 @@ function registerWorker(pi, host) {
     };
     validate();
     return workspace({root,host:'omp',role,session,swarm:data=>request(root,'swarm',data),reject:rejectSecrets,validate,
-      lane:lane && {files,write:lane.write,generation:lane.engineering,commands:lane.scope.commands ?? [],create:lane.scope.create,cwd:copy(lane),dir:lane.dir,
+      lane:lane && {files,write:lane.write,generation:lane.engineering,commands:lane.scope.commands,create:lane.scope.create,cwd:copy(lane),dir:lane.dir,
         read:file=>readFile(lane,file,undefined,false),writeText:(file,text)=>propose(lane,file,text)}});
   }
   pi.registerTool({name:'aw_work',label:'Scoped engineering',description,parameters:schema,strict:false,loadMode:'essential',

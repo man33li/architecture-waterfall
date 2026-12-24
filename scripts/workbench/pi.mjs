@@ -43,7 +43,7 @@ export function registerWorkbench(pi,authorize) {
       catch(e) { if (e.code!=='ENOENT') throw e; }
       validate=()=>authorize(ctx);
       validate();
-      lane={files:g.files,write:g.write,commands:permit?.commands ?? [],generation:permit?.generation,create:g.create ?? [],cwd:g.cwd,dir:g.dir,
+      lane={files:g.files,write:g.write,commands:permit?.commands,generation:permit?.generation,create:g.create ?? [],cwd:g.cwd,dir:g.dir,
         read:file=>readAssigned(g,file),writeText:(file,text)=>writeAssigned(g,file,text)};
     }
     return workspace({root,host:'pi',role,session,swarm:data=>request(root,'swarm',data),reject:rejectSecrets,lane,validate:()=>{

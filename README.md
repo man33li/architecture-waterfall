@@ -28,6 +28,8 @@ A passing serializer test doesn't finish that request. The agent still needs to 
 
 ## What's new
 
+- **Project dependency setup.** Main prepares declared packages and local JDK/Android toolchains within existing host permissions. Isolated checks reuse project-scoped resources offline, including Gradle wrappers without a system Gradle install. [Setup and limits](scripts/FACTORY.md#preparing-dependencies-and-local-tools)
+
 - **Ordinary by default.** Start `omp` or `pi` normally for documents, schoolwork or desktop help. No Waterfall setup. Inside an enabled project use `AW_MODE=ordinary omp` or `AW_MODE=ordinary pi` for a one-off session with your other extensions.
 - **One project decision.** In the checkout run `/aw-enable` and choose **Waterfall + Trusted Development**, Read-only or Custom. The same host remembers the choice for that checkout; no second trust command. [Startup, upgrade and revocation](docs/usage.md#starting-the-workflow)
 - **Code Mode on Pi and OMP.** One `aw_inspect` request can combine source-checked notes, worker changes, remaining checks and open plans. Filter results before sending them to the model. Keep decisions and verification in direct host calls.

@@ -321,7 +321,7 @@ test('revoking a running private check stops execution without publishing logs',
   const root=create('active',{'package.json':JSON.stringify({scripts:{smoke:'node src/job.js'}}),
     'src/job.js':'console.log("x".repeat(5000)); setTimeout(()=>{},10000)'});
   decide(root,'omp','development');
-  const lane={files:['src/job.js','package.json'],write:[],create:[],commands:[],cwd:root,dir:root,
+  const lane={files:['src/job.js','package.json'],write:[],create:[],commands:['npm-smoke'],cwd:root,dir:root,
     read:f=>fs.readFileSync(path.join(root,f),'utf8'),generation:rightsFor(root,'omp','builder').generation};
   const view=workspace({root,host:'omp',session:'active',role:'builder',lane,reject:()=>{}});
   const check=view.execute({op:'run',id:'npm-smoke'});
