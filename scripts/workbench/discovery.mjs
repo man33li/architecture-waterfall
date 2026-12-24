@@ -9,13 +9,26 @@ const code=/\.(?:ts|tsx|mts|cts|js|mjs|cjs|jsx|py|pyi|rs|c|cc|cpp|cxx|h|hpp|java
 const protectedPart=/^(?:tests?|__tests__|specs?|fixtures?|snapshots?|acceptance|oracles?|evidence|verification|tasks|benchmarks?|ci|deploy(?:ment)?|production|infra|signing|keys?|config|private|auth|certs?|androidTest)$/i;
 const sensitive=/(?:^|[-_.])(?:secrets?|credentials?|oauth|passwords?|keystores?|signing|production|deploy|local|private|certificates?|tokens?|apikeys?|api[-_]?keys?|id_rsa|id_ed25519)(?:[-_.]|$)/i;
 const evidence=/(?:^|[-_.])(?:tests?|specs?|snapshots?|oracle|acceptance|fixture|evidence|verify)(?:[-_.]|$)/i;
-const roots=['src','lib','app','include','source','packages','modules','components','internal','cmd','public','web','server','client','backend','frontend','tools','scripts','tests','test','spec','android','gradle','bin','examples','deps'];
+// These directories can supply automatic builds and private proposals. Inspection
+// is not tied to a naming convention and must not expand those capabilities.
+const developmentRoots=new Set(['src','lib','app','include','source','packages','modules','components','internal','cmd','public','web','server','client','backend','frontend','tools','scripts','tests','test','spec','android','gradle','bin','examples','deps']);
+const excluded=/^(?:private|keys?|certs?|signing|auth|deployment|production|deploy|infra|ci|out|coverage|generated|__generated__|node_modules|dist|target|build|vendor|__pycache__)$/i;
+const generated=/(?:\.generated\.|\.min\.(?:js|css)$|\.g\.dart$)/i;
 const immutable=new Set(['gradle.properties']);
 
-export function eligible(file,write=false) {
+function visible(file) {
   try { sourceName(file); } catch { return false; }
+  return !file.split('/').some(p=>sensitive.test(p) || excluded.test(p) || generated.test(p));
+}
+
+export function automaticInput(file) {
+  return file.endsWith('/') ? visible(file.slice(0,-1)) : eligible(file);
+}
+
+export function eligible(file,write=false) {
+  if (!visible(file)) return false;
   const parts=file.split('/'),name=parts.at(-1);
-  if (parts.some(p=>sensitive.test(p) || /^(?:private|keys?|certs?|signing|auth|deployment|production|deploy|infra|ci)$/i.test(p)) || immutable.has(name)) return false;
+  if (immutable.has(name)) return false;
   if (write && (parts.some(p=>protectedPart.test(p) || evidence.test(p)) || /^test[A-Z]|(?:Test|Tests|Spec)\./.test(name) || manifests.has(name))) return false;
   return code.test(name) || manifests.has(name);
 }
@@ -29,10 +42,10 @@ export function screen(value) {
 export function inputsFor(root,read,write,grant,mode) {
   const explicit=read.filter(f=>!write.includes(f));
   if (!grant.automatic) return expand(root,explicit,write,grant.read,mode);
-  if (explicit.length) return expand(root,explicit,write,grant.read,mode,eligible);
+  if (explicit.length) return expand(root,explicit,write,grant.read,mode,automaticInput);
   const sources=grant.read.filter(f=>!write.includes(f));
   const required=sources.filter(f=>f.endsWith('/') || manifests.has(f));
-  return expand(root,required,write,grant.read,'imports',eligible);
+  return expand(root,required,write,grant.read,'imports',automaticInput);
 }
 
 function available(name) {
@@ -48,9 +61,9 @@ export function discover(root,prior) {
   const read=[],write=[],entries=fs.readdirSync(root,{withFileTypes:true});
   for (const entry of entries) {
     const f=entry.name;
-    if (entry.isDirectory() && roots.includes(f) && !sensitive.test(f)) {
+    if (entry.isDirectory() && visible(f)) {
       read.push(f+'/');
-      if (!protectedPart.test(f)) write.push(f+'/');
+      if (developmentRoots.has(f) && !protectedPart.test(f)) write.push(f+'/');
     } else if (entry.isFile() && eligible(f)) {
       const st=fs.lstatSync(path.join(root,f));
       if (st.nlink!==1 || st.size>1048576) continue;
@@ -59,19 +72,18 @@ export function discover(root,prior) {
     }
   }
   if (!entries.some(e=>e.name==='src')) write.push('src/');
-  const allowed=prior ? [...new Set([...prior.read,...prior.write])] : read;
-  const within=file=>covers(allowed,file);
-  const files=read.filter(f=>within(f));
+  const allowed=prior && [...new Set([...prior.read,...prior.write])];
+  const files=prior ? read.filter(f=>covers(allowed,f)) : read;
   if (prior) for (const file of allowed) {
     if (covers(files,file) || !fs.existsSync(path.join(root,file))) continue;
-    if (file.endsWith('/') ? read.some(f=>file.startsWith(f)) : eligible(file)) {
-      const full=path.join(root,file.replace(/\/$/,''));
-      if (fs.realpathSync(full)===full) files.push(file);
-    }
+    if (!automaticInput(file)) continue;
+    const full=path.join(root,file.replace(/\/$/,''));
+    if (fs.realpathSync(full)===full) files.push(file);
   }
-  if (files.length>256 || write.length>256) throw Error('Too many top-level inputs. Choose a smaller project root.');
+  if (files.length>8192 || write.length>256) throw Error('Too many top-level inputs. Choose a smaller project root.');
   files.sort();write.sort();
-  const has=f=>files.includes(f);
+  const inputs=files.filter(f=>!f.endsWith('/') || developmentRoots.has(f.split('/',1)[0]));
+  const has=f=>inputs.includes(f);
   const stacks=[],missing=[],commands={},assets=[];
   let language;
   const add=(id,kind,tool,args,seconds=90)=>{
@@ -93,12 +105,11 @@ export function discover(root,prior) {
         remaining--;
         const name=prefix+e.name;
         if (e.isFile() && eligible(name)) sample.push(name);
-        if (e.isDirectory() && /^\w[\w.-]*$/.test(e.name) && !sensitive.test(e.name) && !['node_modules','target','build','dist'].includes(e.name))
-          inspect(path.join(dir,e.name),name+'/');
+        if (e.isDirectory() && visible(name)) inspect(path.join(dir,e.name),name+'/');
       }
     } finally { stream.closeSync(); }
   }
-  for (const f of files) {
+  for (const f of inputs) {
     if (!f.endsWith('/')) sample.push(f);
     else if (fs.realpathSync(path.join(root,f))===path.join(root,f.slice(0,-1))) inspect(path.join(root,f),f);
   }
@@ -172,10 +183,10 @@ export function discover(root,prior) {
     if (!available('dart') && !available('flutter')) missing.push('Dart/Flutter SDK');
     server('dart','dart',['language-server','--protocol=lsp']);
   }
-  if (files.some(f=>/^(build|settings)\.gradle(\.kts)?$/.test(f))) {
+  if (inputs.some(f=>/^(build|settings)\.gradle(\.kts)?$/.test(f))) {
     stacks.push('Gradle/Android');
     for (const task of ['assembleDebug','test','lint']) add('gradle-'+task,task==='test'?'test':'build','gradle',['--offline','--no-daemon',task],600);
     server('kotlin-language-server','kotlin');
   }
-  return {read:files,write,stacks,missing:[...new Set(missing)],commands,language,assets};
+  return {read:files,inputs,write,stacks,missing:[...new Set(missing)],commands,language,assets};
 }

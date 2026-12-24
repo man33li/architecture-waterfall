@@ -156,6 +156,8 @@ Ask for the result, not a worker roster. For example: “Trace how the import ha
 
 The native `aw_work` tool gives builders ranged reads, literal search and unique targeted edits within their private assignments. With [operator-approved engineering access](../scripts/FACTORY.md#engineering-access), workers can also use a session board, language services, named checks and selected documentation. `scope` lists the effective files and tools. `share` records a typed location such as a dependency or failure. `memory` retrieves current findings; matching locations also appear automatically in worker context. Only main can add a short vetted explanation. A finding outlives the publishing worker, not its source version. It is never approval or proof. Use `aw_remember` for enduring project decisions.
 
+Reviewers can inspect eligible source and tests in nested checkouts and nonstandard folders under the selected root. No extra `/aw-trust` step. For a large tree use `aw_work` with `{"op":"scope","path":"work/my-app/"}` or read an exact path. Discovery does not add builder writes, executable inputs or commands. Hidden, generated, linked and credential-like inputs remain excluded; narrower grants still apply.
+
 `heavy:true` jobs share a smaller CPU and free-memory allowance inside the normal swarm ceiling. Light jobs can continue while a compiler slot is occupied. Job `elapsedMs` includes scheduling and delivery, not just model time. Engineering results include workspace size, setup and elapsed time. A timed-out check or missing runtime is not success. Continue other authorized work; don't grant new permissions to fix a failed check.
 
 ## Control delegated work

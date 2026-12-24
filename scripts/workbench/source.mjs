@@ -43,6 +43,7 @@ export function expand(root,inputs,write,allowed,mode='tree',include,limit=256) 
   const available=new Set();
   let visited=0;
   function walk(prefix) {
+    if (include && !include(prefix)) throw Error('Not an eligible development tree');
     const dir=path.join(root,sourceName(prefix.slice(0,-1)));
     if (fs.realpathSync(dir)!==dir) throw Error('No linked source trees');
     const stream=fs.opendirSync(dir);
@@ -51,9 +52,19 @@ export function expand(root,inputs,write,allowed,mode='tree',include,limit=256) 
       while ((entry=stream.readSync())) {
         if (++visited>8192) throw Error('Narrow discovery to a smaller authorized subtree');
         const name=prefix+entry.name;
-        try { sourceName(name); } catch { continue; }
+        if (include) {
+          if (!include(entry.isDirectory() ? name+'/' : name)) continue;
+        } else {
+          try { sourceName(name); } catch { continue; }
+        }
         if (entry.isDirectory()) walk(name+'/');
-        else if (entry.isFile() && !targets.has(name) && (!include || include(name))) available.add(name);
+        else if (entry.isFile() && !targets.has(name)) {
+          if (include) {
+            const stat=fs.lstatSync(path.join(dir,entry.name));
+            if (!stat.isFile() || stat.nlink!==1 || stat.size>maxText) continue;
+          }
+          available.add(name);
+        }
       }
     } finally { stream.closeSync(); }
   }

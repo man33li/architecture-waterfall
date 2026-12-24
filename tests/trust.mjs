@@ -136,6 +136,61 @@ test('new sources, automatic import closure, protected inputs and bounded views'
   await assert.rejects(grown.execute({op:'run',id:'python-test'}),/partial snapshot/);
 });
 
+test('nested review follows the selected root, not folder names, without widening writes or execution',async()=>{
+  const source='odd-layout/nested/scripts/sample.mjs', spec='odd-layout/nested/tests/sample.py';
+  const blocked=['.hidden/x.js','odd-layout/.git/x.js','odd-layout/dist/x.js','odd-layout/vendor/x.py',
+    'odd-layout/generated/x.js','odd-layout/keys/x.py','odd-layout/private/x.js','odd-layout/secret.ts',
+    'odd-layout/compiled.generated.ts','odd-layout/node_modules/x.js','odd-layout/coverage/x.js'];
+  const root=create('nested',{[source]:'export const count = 2;', [spec]:'assert count == 2',
+    'odd-layout/settings.py':'access_token="not-for-review"',...Object.fromEntries(blocked.map(f=>[f,'hidden']))});
+  const outside=create('elsewhere',{'external.js':'outside'});
+  fs.symlinkSync(outside,path.join(root,'odd-layout/link'));
+  fs.linkSync(path.join(outside,'external.js'),path.join(root,'odd-layout/hard.js'));
+  fs.symlinkSync(path.join(outside,'external.js'),path.join(root,'odd-layout/soft.js'));
+  const view=host=>workspace({root,host,role:'reviewer',session:'review',reject:()=>{}});
+  for (const host of ['omp','pi']) {
+    assert.deepEqual((await view(host).execute({op:'scope'})).files,[]);
+    decide(root,host,'development');
+    const reviewer=view(host), scope=await reviewer.execute({op:'scope'});
+    assert.deepEqual(scope.files,[source,spec,'odd-layout/settings.py']);
+    assert.deepEqual(scope.commands,[]);
+    assert.equal((await reviewer.execute({op:'read',path:source}))[0].text,'export const count = 2;');
+    assert.deepEqual(await reviewer.execute({op:'search',path:'odd-layout/nested/',query:'assert count'}),
+      [{path:spec,line:1,text:'assert count == 2',truncated:false}]);
+    for (const file of [...blocked,'odd-layout/link/external.js','odd-layout/hard.js','odd-layout/soft.js','../elsewhere/external.js'])
+      await assert.rejects(reviewer.execute({op:'read',path:file}),/Outside authorized/);
+    await assert.rejects(reviewer.execute({op:'read',path:'odd-layout/settings.py'}),/Credential/);
+    await assert.rejects(reviewer.execute({op:'edit',path:source,oldText:'2',newText:'0'}),/private write/);
+    const builders=workspaceBuilders(root,host);
+    assert.deepEqual(builders.write,['src/']);
+    assert.deepEqual(builders.read,[]);
+    assert(!eligible(spec,true));
+    decide(root,host,'read',{builders:{read:['odd-layout/nested/tests/'],write:[]},restricted:true});
+    await assert.rejects(reviewer.execute({op:'read',path:source}),/grant changed/);
+    const restricted=view(host);
+    assert.deepEqual((await restricted.execute({op:'scope',path:'odd-layout/'})).files,[spec]);
+    await assert.rejects(restricted.execute({op:'read',path:source}),/Outside authorized/);
+    assert.equal((await restricted.execute({op:'read',path:spec}))[0].text,'assert count == 2');
+    decide(root,host,'revoked');
+    await assert.rejects(restricted.execute({op:'read',path:spec}),/grant changed/);
+    assert.deepEqual((await view(host).execute({op:'scope'})).files,[]);
+  }
+});
+
+test('scoped reads do not traverse unrelated oversized trees or supply extra check inputs',async()=>{
+  const source='other/outer/units.py';
+  const root=create('wide',{'src/app.py':'print(1)',[source]:'not valid python!', 'extra/0.txt':''});
+  decide(root,'pi','development');
+  for(let i=1;i<=8192;i++) fs.writeFileSync(path.join(root,`extra/${i}.txt`),'');
+  const main=inspect(root,'pi');
+  await assert.rejects(main.execute({op:'scope'}),/Narrow discovery/);
+  assert.deepEqual((await main.execute({op:'scope',path:'other/outer/'})).files,[source]);
+  assert.equal((await main.execute({op:'read',path:source}))[0].text,'not valid python!');
+  const result=await main.execute({op:'run',id:'python-build'});
+  assert(result.passed && result.files===1);
+  await assert.rejects(main.execute({op:'run',id:'python-build',path:source}),/No matching/);
+});
+
 test('targeted checks isolate exact paths and subtrees regardless of project size',async()=>{
   const root=create('targeted',{'src/a.py':'print(1)','src/b.py':'print(2)','lib/unsafe.py':'auth_token="do-not-copy"'});
   decide(root,'pi','development');

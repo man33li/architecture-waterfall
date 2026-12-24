@@ -70,7 +70,9 @@ This is cooperative concurrency control, **not OS-wide locking**. Unmanaged shel
 
 Use `/aw-trust` to change or revoke the saved decision. Trusted Development permits isolated recipes for main, builders, reviewers and assigned testers. Other workers can use navigation and shared findings, not build commands. Use `aw_work scope` to inspect current inputs and commands. Automatic private lanes can omit command lists and infer local JS/TS and C imports from write targets. Include extra test inputs where needed. Use `line` to page large scopes and `path` to narrow a check. A snapshot is limited to 256 files and 16 MiB. A partial snapshot is not a full-project check.
 
-Discovery looks for conventional source trees, manifests and system tools, not arbitrary user installations. Project code, including package scripts, runs only in the isolated workbench when using those recipes. Offline dependencies must be available inside the disposable environment. No network download, user cache, host home or fallback to host execution. A missing SDK, sandbox or dependency leaves that check open. A successful exit alone is not evidence that a test ran.
+Automatic inspection follows eligible source and test files inside the selected root, including nested repositories and nonstandard directories. It skips hidden paths, dependency and build outputs, links and sensitive names, and screens content before returning it. Use an exact path or a directory ending in `/` to narrow discovery before the 8,192-entry traversal limit. The wider inspection scope does not widen private builder assignments or automatic checks. Those still use conventional development directories and project-level source and manifests.
+
+Project code, including package scripts, runs only in the isolated workbench when using those recipes. Offline dependencies must be available inside the disposable environment. No network download, user cache, host home or fallback to host execution. A missing SDK, sandbox or dependency leaves that check open. A successful exit alone is not evidence that a test ran.
 
 **Advanced operator policies only.** Existing explicit engineering policies override discovery, including omitted roles and revocations. Application drivers require their own assignment. Without a workspace decision or an explicit engineering policy, private builders retain only their existing grants.
 
@@ -180,7 +182,7 @@ The transport uses the real standalone `omp`, disposable homes and a loopback mo
 
 ## Pi staging and verification
 
-For the **project startup update** to a compatible Pi 1.11.0 efficiency, Code Mode, 641e8c81f8 routing, 6b9d4720ad native, c5feed0b02 swarm, abb6f5f085 engineering or 92b05b7ddb trust release, resolve the current loader's release directory as `ACTIVE_RELEASE`. From this source checkout, set `DEST` to a fresh private sibling path outside discovery. Use the existing profile, not a second workflow. Build, stage and exercise against disposable state:
+For the **source discovery update** to a compatible Pi 1.11.0 efficiency, Code Mode, 641e8c81f8 routing, 6b9d4720ad native, c5feed0b02 swarm, abb6f5f085 engineering, 92b05b7ddb trust or 1bf2f846e7 projects release, resolve the current loader's release directory as `ACTIVE_RELEASE`. From this source checkout, set `DEST` to a fresh private sibling path outside discovery. Use the existing profile, not a second workflow. Build, stage and exercise against disposable state:
 
 ```sh
 cargo build --locked --release --manifest-path scripts/Cargo.toml

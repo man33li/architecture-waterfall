@@ -9,6 +9,8 @@ ROOT=Path(__file__).resolve().parents[1]
 ENTRY='src/app.ts'
 LIB='src/units.ts'
 CASE='src/app.test.ts'
+NESTED='work/subproject/odd-layout/total.ts'
+NESTED_CASE='work/subproject/tests/total.test.ts'
 CODE='import { value } from "./units.js";\nexport const answer: number = "wrong";\n'
 FIXED=CODE.replace('"wrong"','value')
 SCOPE=dict(read=['src/'],write=[ENTRY],create=[])
@@ -23,6 +25,12 @@ def prepare(root,repo,env,host,automatic=False):
     (repo/'src/key.pem').write_text('not an input')
     (repo/'src/link.ts').symlink_to(repo/'outside')
     (repo/'outside').write_text('private-outside-canary')
+    for name,body in [(NESTED,'export const total = 41 + 1;'),
+                      (NESTED_CASE,'if (total !== 42) throw Error("bad total");'),
+                      ('work/subproject/.git/config.ts','private-outside-canary'),
+                      ('work/subproject/dist/result.ts','private-outside-canary')]:
+        (repo/name).parent.mkdir(parents=True,exist_ok=True)
+        (repo/name).write_text(body)
     (repo/CASE).write_text('''import { answer } from "./app.js";
 declare const process: { getBuiltinModule(name: string): any; env: { HOME: string } };
 const fs=process.getBuiltinModule("fs");
@@ -86,14 +94,23 @@ class Workload:
         assert any(f['role']=='main' and 'integer' in f['note'] for f in memory['findings']),memory
         scope=json.loads((yield dict(op='scope')))
         expected=[ENTRY,LIB,CASE]
-        if role=='reviewer' and self.automatic:expected.append('src/unrelated.ts')
+        if role=='reviewer' and self.automatic:expected.extend(['src/unrelated.ts',NESTED,NESTED_CASE])
         assert sorted(scope['files'])==sorted(expected),scope
         if role=='reviewer':
+            if self.automatic:
+                source=json.loads((yield dict(op='read',path=NESTED)))
+                assert source[0]['text']=='export const total = 41 + 1;',source
+                tests=json.loads((yield dict(op='search',query='total !==',path='work/subproject/tests/')))
+                assert [(row['path'],row['line']) for row in tests]==[(NESTED_CASE,1)],tests
+                assert 'private write target' in (yield dict(op='edit',path=NESTED,oldText='41',newText='42'))
+            else:
+                assert 'Outside' in (yield dict(op='read',path=NESTED))
             refused=yield dict(op='edit',path=ENTRY,oldText='value;',newText='0;')
             assert 'private write target' in refused,refused
         else:
             assert 'not approved' in (yield dict(op='run',id='unassigned'))
             assert 'Outside' in (yield dict(op='read',path='src/unrelated.ts'))
+            assert 'Outside' in (yield dict(op='read',path=NESTED))
             assert 'Outside' in (yield dict(op='read',path='../outside'))
             assert 'private write target' in (yield dict(op='edit',path=LIB,oldText='42',newText='0'))
             assert 'unique match' in (yield dict(op='edit',path=ENTRY,oldText='wrong-text',newText='0'))

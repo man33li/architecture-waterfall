@@ -24,10 +24,11 @@ def run(automatic):
         started=time.monotonic()
         prepare(h.tmp,h.root,h.env,'omp',automatic)
         if not automatic:grant(h,{'builders':SCOPE})
+        else:del h.env['AW_MODE']
         setup=time.monotonic()-started
         with h.rpc() as rpc:
             started=time.monotonic()
-            if automatic:rpc.prompt('/aw-trust')
+            if automatic:rpc.prompt('/aw-enable')
             team.work=Workload(automatic,setup+time.monotonic()-started)
             def launch(role,*before):
                 row=dict(name=role.title(),agent='aw-'+role,task='workbench:'+role,solutionSpace='One source')

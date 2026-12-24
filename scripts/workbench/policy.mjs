@@ -154,7 +154,7 @@ export function workspaceBuilders(root,host,prior) {
   if (!['development','edits'].includes(trust.mode)) return;
   if (prior) return trust.mode==='edits' ? {...prior,tests:{},checks:{}} : prior;
   if (trust.limited) return;
-  const {read,write}=discover(root);
+  const {inputs:read,write}=discover(root);
   if (!write.length) return;
   return {read,write,create:write,protect:[],tests:{},checks:{},runtime:[],dependencies:{},fixed:{},
     generation:trust.generation,automatic:true,status:'approved',source:root,identity:trust.identity};
@@ -172,7 +172,7 @@ export function rightsFor(root,host,role,versionOnly=false) {
   if (versionOnly) return {generation};
   const source=manual?.roles[role] ?? discover(root,trust.bounds);
   const execute=['development','checks'].includes(trust.mode);
-  return {read:source.read,generation,automatic:!manual,
+  return {read:source.read,inputs:source.inputs,generation,automatic:!manual,
     language:execute ? source.language : undefined,assets:source.assets,
     documents:trust.mode==='development' ? source.documents : undefined,
     commands:execute && checkers.has(role) ? source.commands : undefined};

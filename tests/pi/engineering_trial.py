@@ -5,7 +5,7 @@ import time
 from worker_trial import Fixture,main,text
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from engineering import ENTRY,LIB,CASE,CODE,FIXED,SCOPE,Workload,prepare
-from trust_trial import choose
+from activation_trial import enable
 
 class Team(Fixture):
     def select(self,event):
@@ -25,12 +25,13 @@ class Team(Fixture):
 def setup(root,repo,env,fixture):
     start=time.monotonic()
     prepare(root,repo,env,'pi',fixture.automatic)
+    if fixture.automatic:del env['AW_MODE']
     fixture.setup=time.monotonic()-start
 
 
 def exercise(rpc,lanes):
     start=time.monotonic()
-    if rpc.fixture.automatic:choose(rpc,'Trusted Development')
+    if rpc.fixture.automatic:enable(rpc,True)
     else:rpc.tool('builder_policy',action='request',**SCOPE)
     work=rpc.fixture.work=Workload(rpc.fixture.automatic,rpc.fixture.setup+time.monotonic()-start)
     rpc.tool('aw_work',op='share',path=LIB,kind='contract',note='Use the integer export')

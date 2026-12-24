@@ -143,7 +143,7 @@ try {
     fs.accessSync(path.join(staged, 'PLANNING.md'), fs.constants.R_OK);
     for (const name of ['capabilities.mjs','routing.mjs','fanout.mjs','grants.mjs'])
       fs.copyFileSync(path.join(staged,name), path.join(dest,'factory',name));
-    if (routed==='engineering' || routed==='trust') fs.rmSync(path.join(dest,'factory/workbench'),{recursive:true});
+    if (['engineering','trust','projects'].includes(routed)) fs.rmSync(path.join(dest,'factory/workbench'),{recursive:true});
     copy(path.join(staged,'workbench'),path.join(dest,'factory','workbench'));
     for (const name of ['monitor','widget','dialogue','roles','swarm']) {
       const file = path.join(dest, 'factory', name + '.mjs');
@@ -163,7 +163,7 @@ try {
     copy(path.join(here, 'profiles'), path.join(dest, 'profiles'));
   }
   if (!upgrade) {
-    if (routed!=='trust') {
+    if (routed!=='trust' && routed!=='projects') {
       if (!['native','approval','engineering'].includes(routed)) {
         applyPatch(routed === 'routed' ? 'native-routing.patch' : 'routing.patch');
         applyPatch('preflight.patch');
@@ -173,10 +173,13 @@ try {
       applyPatch('trust.patch');
     }
     const entry=path.join(dest,'extension.mjs');
-    const workflow=path.join(dest,'workflow.mjs');
-    if (fs.existsSync(workflow)) throw Error('Unexpected workflow.mjs in base release');
-    fs.renameSync(entry,workflow);
-    copy(path.join(here,'entry.mjs'),entry);
+    if (routed==='projects') fs.copyFileSync(path.join(here,'entry.mjs'),entry);
+    else {
+      const workflow=path.join(dest,'workflow.mjs');
+      if (fs.existsSync(workflow)) throw Error('Unexpected workflow.mjs in base release');
+      fs.renameSync(entry,workflow);
+      copy(path.join(here,'entry.mjs'),entry);
+    }
     const file = path.join(dest,'SKILL.md');
     const current = fs.readFileSync(file,'utf8');
     const start = heading(current,routing);
