@@ -62,11 +62,24 @@ const approval = {
   'builder/project-policy.mjs':'c5fc71714781a9635e837b2a393a5199517455fb76d0c1aaec01eaad8eb66595',
 };
 
+const engineering = {
+  ...approval,
+  'native-host.mjs':'b549261287c819b8ebf967872c19278765b0bc76b5938ae1c51721bda2f71fbb',
+  'builder/project-policy.mjs':'5254a932ec1ec1a6d0e9fdc532d60ef0eb68eb8890854536739d51db226a70a8',
+  'builder/lane.mjs':'85a48c389119f061832d8cd034c1d65b34ce402b891d8f8c4261c7af1f70706a',
+  'builder/child.mjs':'a18b0bb898439652302d5a7f9e4d4d26e1d1d572ae71c8dd75b5f595a687282a',
+  'factory/monitor.mjs':'0b896c610927cb395d211077137b2fce46e1e77f3840c0335f8037a6d590e7af',
+  'factory/fanout.mjs':'0d09f893fba477c65840a5ba271b1b3c3adbde28e2041171d95bb9ea9fc056d8',
+  'child-policy.mjs':'37989e7f3fc9360e3e8dedd54eee128faeedfc6c35289f167d04c514695db60c',
+  'tester/child.mjs':'16f97a1d53493f2caf9b62acc540342229e812812fa56be29f53852f67d549ab',
+};
+
 export function checkRoles(root, codemode) {
   const prior = fs.existsSync(path.join(root, 'factory/capabilities.mjs'));
   const routing = fs.existsSync(path.join(root,'factory/routing.mjs'));
   const nativeRoles = fs.existsSync(path.join(root,'factory/roles.mjs'));
-  const nativeBase = fs.existsSync(path.join(root,'factory/grants.mjs')) ? approval :
+  const nativeBase = fs.existsSync(path.join(root,'factory/workbench')) ? engineering :
+    fs.existsSync(path.join(root,'factory/grants.mjs')) ? approval :
     fs.existsSync(path.join(root,'factory/swarm.mjs')) ? swarm : native;
   const expectedFiles = !codemode ? roles : nativeRoles ? nativeBase : routing ? routed : prior ? codeMode : efficiency;
   for (const [file, expected] of Object.entries(expectedFiles)) {
@@ -87,5 +100,5 @@ export function checkRoles(root, codemode) {
   const bridge = fs.readFileSync(path.join(root, 'factory/pi-path-api.mjs'), 'utf8');
   if (bridge !== `export { readCandidates, resolveToCwd } from ${JSON.stringify(api)};\n`)
     throw Error('Unexpected Pi path API bridge in roles release');
-  return expectedFiles===approval ? 'approval' : nativeRoles ? 'native' : routing ? 'routed' : 'legacy';
+  return expectedFiles===engineering ? 'engineering' : expectedFiles===approval ? 'approval' : nativeRoles ? 'native' : routing ? 'routed' : 'legacy';
 }

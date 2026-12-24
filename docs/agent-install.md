@@ -98,11 +98,13 @@ The parent and eligible children must be user-owned with no group or other write
 
 **Upgrade or roll back:** with policy changes paused, run `node scripts/omp/stage.mjs --upgrade "$OLD_PACKAGE" "$AW_BINARY" "$NEW_PACKAGE"` from the new checkout. This copies registrations, exclusions and standing grants into a fresh package without reauthorizing replaced directories. Verify the `projects/` directories still match immediately before switching. Keep profile settings and replace only the old extension entry. Never load both. If rolling back, reconcile current grants and revocations first; an old snapshot may predate a revocation.
 
+For routine work use `/aw-trust` instead of configuring worker grants. On a new trusted OMP checkout the same affirmative choice enables Waterfall. `/aw-enable` remains registration only. A prior exclusion or changed checkout identity needs separate operator reconciliation.
+
 ## Pi
 
 **Stock Pi:** use the [portable skill](manual-install.md) and invoke `/skill:architecture-waterfall`. The native overlay is not a self-contained Pi package. A stock install cannot be converted by pointing `pi -e` at `scripts/pi/`.
 
-**Existing native Waterfall:** resolve the existing loader's target to identify the active release. This migration adds [project builder approval](usage.md#control-delegated-work) to a compatible **Pi 1.11.0 efficiency, Code Mode, 641e8c81f8 routing, 6b9d4720ad native or c5feed0b02 swarm release** with its managed install, `pi-subagents` 0.91.0 and profiles. Keep the existing workflow lane registry and custom loader logic; change only the import path. For earlier bases see [Pi staging and verification](../scripts/FACTORY.md#pi-staging-and-verification). Do not bypass compatibility checks.
+**Existing native Waterfall:** resolve the existing loader's target to identify the active release. This migration adds [workspace authorization](usage.md#control-delegated-work) to a compatible **Pi 1.11.0 efficiency, Code Mode, 641e8c81f8 routing, 6b9d4720ad native, c5feed0b02 swarm or abb6f5f085 engineering release** with its managed install, `pi-subagents` 0.91.0 and profiles. Keep the existing workflow lane registry and custom loader logic; change only the import path. For earlier bases see [Pi staging and verification](../scripts/FACTORY.md#pi-staging-and-verification). Do not bypass compatibility checks.
 
 ```sh
 cd "$SOURCE"

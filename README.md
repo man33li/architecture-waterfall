@@ -28,6 +28,8 @@ A passing serializer test doesn't finish that request. The agent still needs to 
 
 ## What's new
 
+- **One project decision on OMP and Pi.** Run `/aw-trust` and explicitly choose Trusted Development for routine engineering, Read-only for exploration, or a restricted Custom mode. [Scope and revocation](docs/usage.md#control-delegated-work).
+
 - **Automatic OMP startup.** Load once from your profile, resume existing sessions, and optionally activate new projects under an explicitly trusted directory. Project registration grants no worker permissions.
 - **Code Mode on Pi and OMP.** One `aw_inspect` request can combine source-checked notes, worker changes, remaining checks and open plans. Filter results before sending them to the model. Keep decisions and verification in direct host calls.
 - **[Adaptive swarms](docs/usage.md#adaptive-swarms).** Main shares one session budget across subsystem and verification branches. Leads propose scoped work; only main dispatches it. Small fixes stay inline.

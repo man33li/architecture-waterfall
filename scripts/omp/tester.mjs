@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { trustFor } from './workbench/policy.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { clean, home, privateDirectory, privateRead, projectKey, projectPolicy, rejectSecrets, request, result } from './service.mjs';
@@ -12,17 +13,22 @@ const png = Buffer.from([137,80,78,71,13,10,26,10]);
 export function registerTester(pi, host) {
   let witness, busy = false, trace = [];
   const tickets = new Set();
+  function authorization(root) {
+    const trust=trustFor(root,'omp');
+    if (trust && trust.mode!=='development') throw Error('Tester unavailable in this workspace');
+    return trust?.generation;
+  }
   // A task launched inside eval also has a task id at spawn time. Bind permission
   // to the direct call and its exact item before dispatch, not to that id alone.
   const direct = new Map();
   pi.on('tool_call', (event,ctx) => {
-    if (event.toolName !== 'task' || ctx.agent.kind !== 'main') return;
+    if (event.toolName !== 'task' || !host.enabled(ctx)) return;
     for (const [index,item] of (event.input.tasks ?? [event.input]).entries()) {
       if (item.agent !== 'aw-tester') continue;
       if (event.parentToolCallId != null || item.tools?.length || item.model || item.isolated)
         return {block:true,reason:'Use a direct native tester task without overrides'};
       direct.set(`${event.toolCallId}:${index}`, {
-        session:host.session(ctx), run:host.run, revision:host.view?.revision,
+        session:host.session(ctx), run:host.run, revision:host.view?.revision, workspace:authorization(host.root),
       });
     }
   });
@@ -41,6 +47,7 @@ export function registerTester(pi, host) {
       if (!host.enabled(ctx) || event.invocationKind !== 'task' || !event.spawnKey ||
           !binding || binding.session !== host.session(ctx) || binding.run !== host.run)
         throw Error('Use a direct native tester assignment from main');
+      if (authorization(host.root)!==binding.workspace) throw Error('Tester authorization changed');
       const policy = projectPolicy(host.root)?.tester;
       let view = host.refresh(ctx);
       if (!policy || !policy.artifact || policy.artifact !== view?.artifact ||
@@ -56,7 +63,7 @@ export function registerTester(pi, host) {
       const target = file(host.root,parent,event.spawnKey);
       privateDirectory(path.dirname(target));
       fs.writeFileSync(target, JSON.stringify({root:host.root, run:view.run, revision:view.revision,
-        candidate:view.candidate, pending, policy, parent}), {flag:'wx', mode:0o600});
+        candidate:view.candidate, pending, policy, parent, workspace:binding.workspace}), {flag:'wx', mode:0o600});
       tickets.add(target);
     } catch (e) { return {block:true,reason:clean(e.message)}; }
   });
@@ -65,6 +72,7 @@ export function registerTester(pi, host) {
   function current(ctx) {
     if (!isTester(ctx) || !witness || !fs.existsSync(witness.file)) throw Error('No active independent tester assignment');
     const {root,run,revision,candidate,policy} = witness;
+    if (authorization(root)!==witness.workspace) throw Error('Tester authorization changed');
     if (JSON.stringify(projectPolicy(root)?.tester) !== JSON.stringify(policy)) throw Error('Tester grant changed');
     const view = request(root,'flow',{op:'status',run});
     if (view.revision !== revision || view.candidate !== candidate || view.artifact !== policy.artifact)

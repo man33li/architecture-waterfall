@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { accessList, activateProject, builderSnapshot, clean, delegation, home, pauseBuilders, projectKey, projectPolicy, registered, rejectSecrets, request, result, saveProject, updateBuilders } from './service.mjs';
+import { accessList, activateProject, builderSnapshot, clean, enrollProject, home, pauseBuilders, projectKey, projectPolicy, registered, rejectSecrets, request, result, saveProject, unenrolled, updateBuilders } from './service.mjs';
+import { delegation } from './workspace.mjs';
 import { lines, summary } from './widget.mjs';
 import { inputSchema, inspectArgs, inspectDescription } from './capabilities.mjs';
 import { focus, recall, registerMemory } from './memory.mjs';
@@ -12,6 +13,8 @@ import { alias, roles } from './roles.mjs';
 import { router } from './routing.mjs';
 import { registerSwarm } from './swarm.mjs';
 import { guidance } from './workbench/index.mjs';
+import { registerTrust,restriction,summary as trustSummary } from './workbench/trust.mjs';
+import { trustFor } from './workbench/policy.mjs';
 
 const key = 'architecture-waterfall.omp.v1';
 const privateTools = new Set([...roles['aw-builder'][0], ...roles['aw-tester'][0]]);
@@ -59,7 +62,8 @@ export default function waterfall(pi) {
     root:null, run:null, view:null, generation:0, interactive:false, progressed:false, held:false, builders:true,
     deferred:new Set(), summary, session:ctx=>ctx.sessionManager.getSessionId(),
     enabled(ctx) { return isMain(ctx) && Boolean(host.root) && ctx.isProjectTrusted() && currentDirectory(ctx) === host.root && registered(host.root); },
-    buildersEnabled() { return host.builders && !projectPolicy(host.root)?.buildersPaused; },
+    buildersEnabled() { return host.builders && !projectPolicy(host.root)?.buildersPaused &&
+      !['read','checks','revoked'].includes(trustFor(host.root,'omp')?.mode); },
     flow(op, args={}, run=host.run) { return request(host.root,'flow',{...args,op,run}); },
     update(ctx,view) {
       if (view.run !== host.run) { host.progressed = false; host.held = false; }
@@ -124,6 +128,7 @@ export default function waterfall(pi) {
     if (todo || jobs.length || detail) out.push([todo && `OMP todos ${todo}`, `Agent Hub (Alt+A) · ${jobs.length} active`].filter(Boolean).join('  |  '));
     if (detail) {
       out.push(`Builders: ${host.buildersEnabled() ? 'on' : 'off'} · ${delegation(host.root) ? 'scoped grant' : 'no grant'}`);
+      out.push('Workspace: '+trustSummary(trustFor(host.root,'omp')));
       for (const job of jobs) out.push(`${clean(job.id)} · ${clean(job.description || job.label)}`);
     }
     return out;
@@ -182,6 +187,27 @@ export default function waterfall(pi) {
     },
   });
 
+  async function enableTools(ctx) {
+    restore(ctx);
+    await pi.setActiveTools([...new Set([...pi.getActiveTools(),...inactive])]);
+    inactive = [];
+  }
+  registerTrust(pi,{host:'omp',enabled:ctx=>host.enabled(ctx) ||
+      (isMain(ctx) && ctx.isProjectTrusted() && !host.root && unenrolled(currentDirectory(ctx))),
+    enroll:enrollProject,activate:enableTools,
+    held:ctx=>host.held || ctx.sessionModes?.getState().plan.status==='active',
+    prior:()=>{
+      if (!host.root) return {enroll:true};
+      const {generation,policy}=builderSnapshot(host.root);
+      return {generation,builders:policy.builders,restricted:Boolean(policy.builders || policy.buildersPaused || policy.buildersRevoked || !host.builders)};
+    }});
+  pi.on('tool_call',(event,ctx)=>{
+    if (!host.enabled(ctx)) return;
+    try {
+      const reason=restriction(trustFor(host.root,'omp'),event);
+      if (reason) return {block:true,reason};
+    } catch { return {block:true,reason:'Workspace access could not be verified'}; }
+  });
   registerMemory(pi,host);
   registerPlanning(pi,host);
   registerEvidence(pi,host);
@@ -207,7 +233,9 @@ export default function waterfall(pi) {
   for (const event of ['session_switch','session_branch','session_clear']) pi.on(event,routing.restore);
   const dispatch = new Map();
   pi.on('session_shutdown',()=>dispatch.clear());
-  pi.on('session_stop',()=>dispatch.clear());
+  pi.on('session_stop',(_event,ctx)=>{
+    if (dispatch.size && !pending(ctx).some(job=>job.type==='task')) dispatch.clear();
+  });
   const rosterOnly = 'Waterfall requires an explicit native role: '+Object.keys(roles).join(', ');
   pi.on('tool_call',(event,ctx)=>{
     if (event.toolName !== 'task' || !host.enabled(ctx)) return;
@@ -219,7 +247,7 @@ export default function waterfall(pi) {
     }
     for (const [i,item] of items.entries()) {
       const task = item.task ?? item.steps?.[0] ?? '';
-      dispatch.set(`${event.toolCallId}:${i}`,{role:item.agent,task,session:host.session(ctx),run:host.run});
+      dispatch.set(`${event.toolCallId}:${i}`,{role:item.agent,task,session:host.session(ctx),run:host.run,workspace:trustFor(host.root,'omp')?.generation});
     }
   });
   pi.on('before_subagent_spawn',async (event,ctx)=>{
@@ -244,6 +272,9 @@ export default function waterfall(pi) {
           if (model) return {id:model.id,selector};
         }
       });
+      const trust=trustFor(host.root,'omp');
+      if (trust?.generation!==assigned.workspace || restriction(trust,{toolName:'task',input:{agent:event.agent}}))
+        return {block:true,reason:'Workspace authorization changed before dispatch'};
       if (pool.changed(ctx)) return {block:true,reason:'Swarm objective changed before native dispatch'};
       if (role==='builder' || role==='complex-builder') routing.record(ctx,choice.id);
       if (choice.selector) return {model:choice.selector,note:`Waterfall ${role}: ${choice.selector}`};
@@ -293,6 +324,7 @@ export default function waterfall(pi) {
     if (['read','grep','glob'].includes(event.toolName)) {
       const root = currentDirectory(ctx);
       if (!registered(root)) return {block:true,reason:'Use the registered project for this read-only assignment'};
+      if (trustFor(root,'omp')) return {block:true,reason:'Use aw_work for scoped source access in this workspace'};
       for (const part of (event.input.path ?? '.').split(';')) {
         const value = part.trim().replace(/^!/,'').replace(/(?::(?:raw|[-+0-9,]+))+$/,'');
         if (/^(?:~|@|[a-z][\w+.-]*:[/])/i.test(value) || value.split('/').includes('..'))
@@ -352,9 +384,7 @@ export default function waterfall(pi) {
       if (!await ctx.ui.confirm('Enable Architecture Waterfall?',`Use project-local recall and tracking for ${JSON.stringify(root)}? No builder or tester grant.`)) return;
       if (currentDirectory(ctx) !== root || registered(root)) throw Error('Project selection changed');
       saveProject(home,root,{});
-      restore(ctx);
-      await pi.setActiveTools([...new Set([...pi.getActiveTools(),...inactive])]);
-      inactive = [];
+      await enableTools(ctx);
       ctx.ui.notify('Waterfall enabled for this checkout.','info');
     }});
 
@@ -395,7 +425,7 @@ export default function waterfall(pi) {
   const paths = pi.zod.array(pi.zod.string());
   host.tool('aw_delegate','Only on a developer request for delegation: present a standing edit-only grant for exact files or directory prefixes. Never needed for optional work.',
     pi.zod.object({read:paths,write:paths,create:paths}), async (ctx,args,signal)=>{
-      const allowed=()=>host.buildersEnabled() && !host.held && ctx.sessionModes?.getState().plan.status!=='active';
+      const allowed=()=>host.buildersEnabled() && !trustFor(host.root,'omp') && !host.held && ctx.sessionModes?.getState().plan.status!=='active';
       if (!ctx.hasUI || !host.interactive || !allowed() || host.deferred.has('grant')) throw Error('No operator decision available. Continue authorized work inline.');
       const root = host.root, previous = builderSnapshot(root), generation = host.generation;
       const current=previous.policy.builders;

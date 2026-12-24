@@ -52,7 +52,7 @@ For collaborative planning, a trusted host sends `op:discuss` with `topic` and `
 
 ## Sharing without competing writes
 
-For a reviewed implementation brief include `intent:"deliver"` and, for example, `builders:{"read":["specs/format.txt"],"write":["src/export/"],"create":["src/export/"]}` in `aw_plan`. Use up to 12 paths per operation. A trailing `/` includes descendants. The same native review offers **Agree and save project builder access** only for additional paths. Ordinary agreement changes no permissions. Use `intent:"plan"` for planning only. Deferring, revision conflicts, pausing or revoking builders never adds rights. Reuse existing grants on future plans and direct tasks. No new commands or test authority are inferred from plan checks. Inspect and revoke via [native controls](../docs/usage.md#control-delegated-work).
+Keep product review separate from authorization. Use `intent:"deliver"` for implementation or `intent:"plan"` for planning only. Reuse the [workspace decision](../docs/usage.md#control-delegated-work); only use the older `builders` field for an explicitly requested limited edit proposal without a workspace decision. Plan checks grant no authority.
 
 Maintain a single source checkout for coordination, with private worker copies. Use a shared contract ID across all affected assignments. The orchestrator supplies the invariant and paths once in the plan. Pi derives the claims from actual granted files before publishing each builder. Several readers may share an immutable file or consume a contract, but any writer needs exclusivity. Changing a contract excludes simultaneous readers and writers even in different files. Parallel work on unrelated resources proceeds. A returned patch with source drift is not safe to apply automatically.
 
@@ -66,7 +66,11 @@ This is cooperative concurrency control, **not OS-wide locking**. Unmanaged shel
 
 ## Engineering access
 
-The host applies these extra permissions separately from the standing edit grant. Without them, private builders can still read, search, edit and use previously assigned tests. No approved compiler, language server, network request or shared source channel is inferred from project trust. A tester also needs its current application assignment. Main, builders, reviewers and testers may receive fixed engineering commands. Other roles can receive navigation and shared sources, not commands. Only main controls dispatch, integrates and maintains durable memory.
+Use `/aw-trust` for ordinary projects. Trusted Development permits isolated recipes for main, builders, reviewers and assigned testers. Other workers can use navigation and shared findings, not build commands. Use `aw_work scope` to inspect current inputs and commands. Automatic private lanes can omit command lists and infer local JS/TS and C imports from write targets. Include extra test inputs where needed. Use `line` to page large scopes and `path` to narrow a check. A snapshot is limited to 256 files and 16 MiB. A partial snapshot is not a full-project check.
+
+Discovery looks for conventional source trees, manifests and system tools, not arbitrary user installations. Project code, including package scripts, runs only in the isolated workbench when using those recipes. Offline dependencies must be available inside the disposable environment. No network download, user cache, host home or fallback to host execution. A missing SDK, sandbox or dependency leaves that check open. A successful exit alone is not evidence that a test ran.
+
+**Advanced operator policies only.** Existing explicit engineering policies override discovery, including omitted roles and revocations. Application drivers require their own assignment. Without a workspace decision or an explicit engineering policy, private builders retain only their existing grants.
 
 For each desired host, an **operator** can supply a reviewed owner-only JSON file (0600, outside the project and `/usr`). Do not run this setup on the strength of a model suggestion. Use the canonical project root and include only appropriate sources. Each `approve` replaces that host's engineering policy, not the existing builder grant. Example for a small TypeScript project:
 

@@ -4,7 +4,7 @@ import { request,clean } from '../service.mjs';
 import { rejectSecrets } from '../coordination.mjs';
 import { reference } from '../../memory.mjs';
 import { grant as testerGrant,BINDING } from '../../tester/grant.mjs';
-import { policyFor } from '../../builder/project-policy.mjs';
+import { trustFor } from './policy.mjs';
 import { workspace,schema,description,guidance } from './index.mjs';
 
 export function registerWorkbench(pi,authorize) {
@@ -41,18 +41,15 @@ export function registerWorkbench(pi,authorize) {
       let permit;
       try { permit=JSON.parse(readPrivate(g.dir,'engineering.json',2048)); }
       catch(e) { if (e.code!=='ENOENT') throw e; }
-      validate=()=>{
-        authorize(ctx);
-        if (g.policy?.startsWith('project-v1:')) {
-          const record=policyFor(root);
-          if (record?.status!=='approved' || g.policy!=='project-v1:'+record.generation) throw Error('Builder policy changed');
-        }
-      };
+      validate=()=>authorize(ctx);
       validate();
       lane={files:g.files,write:g.write,commands:permit?.commands ?? [],generation:permit?.generation,create:g.create ?? [],cwd:g.cwd,dir:g.dir,
         read:file=>readAssigned(g,file),writeText:(file,text)=>writeAssigned(g,file,text)};
     }
-    return workspace({root,host:'pi',role,session,swarm:data=>request(root,'swarm',data),reject:rejectSecrets,lane,validate});
+    return workspace({root,host:'pi',role,session,swarm:data=>request(root,'swarm',data),reject:rejectSecrets,lane,validate:()=>{
+      if (binding && trustFor(root,'pi')?.generation!==binding.workspace) throw Error('Worker authorization changed');
+      validate?.();
+    }});
   }
   pi.on('before_agent_start',event=>({systemPrompt:event.systemPrompt+'\n'+guidance}));
   pi.on('context_with_system',(event,ctx)=>{

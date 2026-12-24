@@ -73,7 +73,9 @@ When `aw_work` is available, specialize by responsibility, not exclusive ownersh
 
 ### Delegate within standing authority
 
-When presenting an implementation brief on a supported host, include a narrow edit-only builder proposal in the same review. Show only missing permissions. The developer may accept the plan without changing access or explicitly save the displayed project scope for future sessions. Never infer access from plan agreement, prompt again after a refusal, or add a planning step just to get a grant. A planning-only request never offers builder access.
+**Decision: one workspace authorization.** Authorize routine engineering at the project boundary, not per worker, tool or iteration. On supported hosts `/aw-trust` is the developer control. Recommend Trusted Development for a trusted checkout; never select it yourself. Use read-only for exploration or custom restrictions where requested. Main owns discovery, assignments, isolation, resource limits, recovery and integration. Keep product agreement separate from authority. Existing restrictions win. Ask only for a material product decision or an action outside the authorized workspace, including credentials, host changes, publication, destructive operations and unapproved costs. Revisit this model only for demonstrated harm, friction or changed host capabilities.
+
+Never turn plan review into a permissions checklist. If no workspace decision exists, preserve explicit standing access and honor an explicit request for a limited edit-only grant. Never prompt again after a refusal or add planning just to obtain a grant. Planning alone grants nothing.
 
 Main handles worker setup. Reuse the host's valid project delegation grant without asking again for each builder, assignment or session. Project trust, an enabled builder switch, remembered approval and permission for main to edit are **not** grants to a child. Check the current project and allowed operations before dispatch. Respect revocation and disabled launches; never switch routes to bypass a denial.
 

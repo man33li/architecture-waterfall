@@ -4,9 +4,13 @@ import sys
 import time
 from worker_trial import Fixture,main,text
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from engineering import ENTRY,LIB,CODE,FIXED,SCOPE,Workload,prepare
+from engineering import ENTRY,LIB,CASE,CODE,FIXED,SCOPE,Workload,prepare
+from trust_trial import choose
 
 class Team(Fixture):
+    def select(self,event):
+        assert self.automatic and 'Waterfall project authorization' in event['title']
+        return {'value':next(s for s in event['options'] if s.startswith('Trusted Development'))}
     def answer(self,request):
         tools={t['function']['name'] for t in request['tools']}
         if 'aw_plan' in tools:return super().answer(request)
@@ -18,19 +22,24 @@ class Team(Fixture):
         return 'Observed.'
 
 
-def setup(root,repo,env,fixture): prepare(root,repo,env,'pi')
+def setup(root,repo,env,fixture):
+    start=time.monotonic()
+    prepare(root,repo,env,'pi',fixture.automatic)
+    fixture.setup=time.monotonic()-start
 
 
 def exercise(rpc,lanes):
-    work=rpc.fixture.work=Workload()
-    rpc.tool('builder_policy',action='request',**SCOPE)
+    start=time.monotonic()
+    if rpc.fixture.automatic:choose(rpc,'Trusted Development')
+    else:rpc.tool('builder_policy',action='request',**SCOPE)
+    work=rpc.fixture.work=Workload(rpc.fixture.automatic,rpc.fixture.setup+time.monotonic()-start)
     rpc.tool('aw_work',op='share',path=LIB,kind='contract',note='Use the integer export')
     def launch(agent,role,**fields):
         rpc.tool('subagent',agent=agent,task='workbench:'+role,**{'async':True},**fields)
         deadline=time.monotonic()+35
         while role not in work.done:rpc.receive(deadline,role)
     launch('luna','scout')
-    launch('workflow-builder','builder',options={'builderLane':dict(id='private',files=['src/'],write=[ENTRY],discovery='imports',commands=['compile','case','inspect'])})
+    launch('workflow-builder','builder',options={'builderLane':dict(id='private',files=['src/',CASE],**work.lane)})
     deadline=time.monotonic()+20
     while not (lanes/'private/native-retired').exists():rpc.receive(deadline,'retirement',poll_files=True)
     assert (rpc.repo/ENTRY).read_text()==CODE and (lanes/'private/copy'/ENTRY).read_text()==FIXED
@@ -42,4 +51,5 @@ def exercise(rpc,lanes):
     assert not json.loads(rpc.tool('aw_work',op='memory'))['findings']
     work.report('Pi')
 
-if __name__=='__main__': main(Team,exercise,setup)
+if __name__=='__main__':
+    for Team.automatic in (False,True):main(Team,exercise,setup)

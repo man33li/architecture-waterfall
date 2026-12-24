@@ -4,7 +4,15 @@ import os from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { checkSource } from './grants.mjs';
-import { accessList, clean, delegation, home, permitted, privateDirectory, privateRead, projectKey, rejectSecrets, request } from './service.mjs';
+import { eligible,screen } from './workbench/discovery.mjs';
+import { accessList, clean, home, permitted, privateDirectory, privateRead, projectKey, projectPolicy, rejectSecrets, request } from './service.mjs';
+import { workspaceBuilders,trustFor } from './workbench/policy.mjs';
+
+export function delegation(root) {
+  const policy=projectPolicy(root);
+  if (!policy || policy.buildersRevoked) return null;
+  return workspaceBuilders(root,'omp',policy.builders) ?? null;
+}
 
 const bytes = 1024 * 1024;
 const random = n => randomBytes(n).toString('hex');
@@ -12,11 +20,13 @@ const swarm = (root, data) => request(root, 'swarm', data);
 
 // Narrow a standing grant. Directory prefixes are operator policy, never lane paths.
 export function authorize(root, scope) {
+  if (trustFor(root,'omp')?.generation!==scope.workspace) throw Error('Workspace authorization changed');
   const policy = delegation(root);
   if (!policy) throw Error('No builder grant. Continue authorized work inline.');
   for (const kind of ['read', 'write', 'create']) {
     for (const file of accessList(scope[kind])) {
       checkSource(file,kind);
+      if (policy.automatic && !eligible(file,kind!=='read')) throw Error('Not an eligible development file');
       if (kind!=='read' && permitted(policy.protect ?? [],file)) throw Error('Protected builder target');
       if (file.endsWith('/') || !permitted(policy[kind] ?? [], file)) throw Error(`No ${kind} grant for ${file}`);
     }
@@ -120,6 +130,7 @@ function checkedText(file) {
     if (!stat.isFile() || stat.nlink !== 1 || stat.size > bytes) throw Error('Expected regular text up to 1 MiB');
     const text = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true}).decode(fs.readFileSync(fd));
     if (text.includes('\0')) throw Error('Expected text, not binary');
+    screen(text);
     rejectSecrets(text);
     return text;
   } finally { fs.closeSync(fd); }
@@ -193,6 +204,7 @@ export function readFile(lane, file, highlight,notify=true) {
 export function propose(lane, file, content) {
   if (!lane.write.includes(file)) throw Error('Not a proposal target');
   if (content.includes('\0') || Buffer.byteLength(content) > bytes) throw Error('Expected text up to 1 MiB');
+  screen(content);
   rejectSecrets(content);
   const temp = path.join(lane.dir, 'new');
   fs.writeFileSync(temp, content, {mode:0o600, flag:'wx'});

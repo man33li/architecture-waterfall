@@ -73,6 +73,12 @@ def interact(host, master):
     expect('Approval recorded.')
     enter('/aw-status')
     expect('Builders: on','scoped grant')
+    enter('/aw-trust')
+    expect('Project authorization','Workspace access','Cancel','Submit')
+    os.write(master,b'\x1b[C')
+    expect('Trusted Development')
+    os.write(master,b'\t\r')
+    expect('Workspace saved: Trusted Development')
     enter('/exit')
     expect()
     assert len(host.requests) == 9, 'Slash commands must not call the model'

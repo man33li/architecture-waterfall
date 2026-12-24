@@ -122,6 +122,15 @@ test('pull diagnostics cannot be replaced by an early empty push',async()=>{
   assert.deepEqual(response.answer,[{message:'Pull diagnosis'}]);
 });
 
+test('server startup failures never disclose credential-like diagnostics',async()=>{
+  for (const error of ['access_token=diagnostic-canary',' '.repeat(282)+'ghp_diagnosticcanary123456789']) {
+    approve({scout:{read:['src/a.ts'],language:{protocol:'lsp',languageId:'typescript',
+      argv:['/usr/bin/node','-e',`console.error(${JSON.stringify(error)}); process.exit(1)`]}}});
+    await assert.rejects(view('scout').execute({op:'diagnostics',path:'src/a.ts'}),
+      e=>/Credential/.test(e.message) && !e.message.includes('diagnostic'));
+  }
+});
+
 test('scheduler overhead on one 12-job dependency wave',()=>{
   const ctx={sessionManager:{getSessionId:()=>'bench',getEntries:()=>[]}};
   const jobs=Array.from({length:12},(_,i)=>({name:'J'+i,role:'scout',task:'Inspect '+i}));

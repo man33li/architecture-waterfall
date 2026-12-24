@@ -8,13 +8,14 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 ENTRY='src/app.ts'
 LIB='src/units.ts'
+CASE='src/app.test.ts'
 CODE='import { value } from "./units.js";\nexport const answer: number = "wrong";\n'
 FIXED=CODE.replace('"wrong"','value')
 SCOPE=dict(read=['src/'],write=[ENTRY],create=[])
 ROLES=['scout','builder','reviewer']
 
 
-def prepare(root,repo,env,host):
+def prepare(root,repo,env,host,automatic=False):
     (repo/'src').mkdir(exist_ok=True)
     (repo/ENTRY).write_text(CODE)
     (repo/LIB).write_text('export const value = 42;\n')
@@ -22,13 +23,19 @@ def prepare(root,repo,env,host):
     (repo/'src/key.pem').write_text('not an input')
     (repo/'src/link.ts').symlink_to(repo/'outside')
     (repo/'outside').write_text('private-outside-canary')
-    commands={'compile':dict(kind='build',argv=['/usr/bin/tsc','--noEmit','--skipLibCheck',ENTRY],seconds=30),
-        'inspect':dict(kind='debug',argv=['/usr/bin/node','--trace-uncaught','-e',
-            'const fs=require("fs"); console.log(fs.readFileSync("src/units.ts","utf8"));if(fs.existsSync("outside") || fs.existsSync("src/key.pem") || process.env.HOME!=="/tmp") process.exit(3);'],seconds=30),
-        'case':dict(kind='test',argv=['/usr/bin/bash','-ec',
-            """tsc --skipLibCheck --outDir /tmp/out src/app.ts; node -e 'if(require("/tmp/out/app.js").answer!==42)process.exit(1)'"""],seconds=30)}
-    program={'read':[ENTRY,LIB],'language':{'protocol':'tsserver','argv':['/usr/bin/tsserver','--disableAutomaticTypingAcquisition']},'commands':commands}
-    builder={**program,'commands':{**commands,'unassigned':commands['case']}}
+    (repo/CASE).write_text('''import { answer } from "./app.js";
+declare const process: { getBuiltinModule(name: string): any; env: { HOME: string } };
+const fs=process.getBuiltinModule("fs");
+if (answer!==42 || fs.existsSync("/work/outside") || fs.existsSync("/work/src/key.pem") || process.env.HOME!=="/tmp") throw Error("incorrect or unsafe");
+console.log("checked-answer",answer);
+''')
+    if automatic:return
+    build='tsc --skipLibCheck --outDir /tmp/js src/app.test.ts; cd /tmp/js; '
+    commands={'compile':dict(kind='build',argv=['/usr/bin/tsc','--noEmit','--skipLibCheck',CASE],seconds=90),
+        'ts-debug':dict(kind='debug',argv=['/usr/bin/bash','-ec',build+'node --trace-uncaught --test'],seconds=90),
+        'ts-test':dict(kind='test',argv=['/usr/bin/bash','-ec',build+'node --test'],seconds=90)}
+    program={'read':[ENTRY,LIB,CASE],'language':{'protocol':'tsserver','argv':['/usr/bin/tsserver','--disableAutomaticTypingAcquisition']},'commands':commands}
+    builder={**program,'commands':{**commands,'unassigned':commands['ts-test']}}
     policy=root/'engineering.json'
     policy.write_text(json.dumps({'root':str(repo),'roles':{'main':{'read':[LIB]},'builder':builder,'scout':{'read':[LIB]},'reviewer':program}}))
     policy.chmod(0o600)
@@ -36,7 +43,11 @@ def prepare(root,repo,env,host):
 
 
 class Workload:
-    def __init__(self):
+    def __init__(self,automatic,setup_seconds):
+        self.automatic=automatic
+        self.setup_seconds=setup_seconds
+        self.lane=dict(write=[ENTRY],discovery='imports')
+        if not automatic:self.lane['commands']=['compile','ts-test','ts-debug']
         self.calls=[]
         self.wire=[]
         self.runs=[]
@@ -74,7 +85,9 @@ class Workload:
         assert any(f['role']=='scout' and f['kind']=='dependency' and f['path']==LIB for f in memory['findings']),memory
         assert any(f['role']=='main' and 'integer' in f['note'] for f in memory['findings']),memory
         scope=json.loads((yield dict(op='scope')))
-        assert sorted(scope['files'])==sorted([ENTRY,LIB]),scope
+        expected=[ENTRY,LIB,CASE]
+        if role=='reviewer' and self.automatic:expected.append('src/unrelated.ts')
+        assert sorted(scope['files'])==sorted(expected),scope
         if role=='reviewer':
             refused=yield dict(op='edit',path=ENTRY,oldText='value;',newText='0;')
             assert 'private write target' in refused,refused
@@ -94,9 +107,10 @@ class Workload:
             assert LIB in json.dumps(result['answer']),result
         after=json.loads((yield dict(op='diagnostics',path=ENTRY)))
         assert not after['answer'],after
-        for test in ['compile','case','inspect']:
+        for test in ['compile','ts-test','ts-debug']:
             row=json.loads((yield dict(op='run',id=test)))
             assert row['exit']==0 and row['passed'],row
+            if test!='compile':assert 'checked-answer 42' in row['output'],row
             self.runs.append(row)
 
     def report(self,host):
@@ -107,7 +121,8 @@ class Workload:
             file.write_text('\n'.join(self.wire))
             data=json.loads(subprocess.check_output(['omp','toks',file,'--json'],timeout=10))
             tokens=next(e['tokens'] for e in data['encodings'] if e['name']=='o200k_base')
-        print(json.dumps(dict(host=host,delivery_seconds=round(elapsed,3),worker_requests=len(self.wire),
+        print(json.dumps(dict(host=host,mode='development' if self.automatic else 'manual',setup_seconds=round(self.setup_seconds,3),
+            delivery_seconds=round(elapsed,3),worker_requests=len(self.wire),
             worker_input_o200k=tokens,tool_calls=len(self.calls),duplicate_searches=len(self.searches)-len(set(self.searches)),
             searches=len(self.searches),successful_check_setup_ms=round(sum(r['setupMs'] for r in self.runs),2),
             successful_check_wall_ms=round(sum(r['elapsedMs'] for r in self.runs),2))))

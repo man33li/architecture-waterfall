@@ -154,11 +154,15 @@ The native `aw_work` tool gives builders ranged reads, literal search and unique
 
 ## Control delegated work
 
-In a reviewed implementation plan, **Agree and save project builder access** accepts the terms and the displayed additional read, write and create paths in one action. Check the project and directory prefixes: a trailing `/` includes future files there. **Agree to these product terms** leaves permissions unchanged. Request changes to narrow the proposal. Planning only, deferral, and headless operation grant nothing.
+Run **`/aw-trust` once per checkout on each native host**. Confirm the project path. Cancel keeps current access. `/aw-trust status` shows the decision; use `/aw-trust` again to change it or revoke workspace access. A replacement checkout does not inherit development authority. Registration, opening a project, planning and ordinary agreement grant nothing.
 
-Both builder roles can reuse saved access in that checkout across restarts, including for small jobs without a plan. Proposals stay in private copies. Main reviews and integrates them. Existing protected paths and approved checks remain in force; no new commands, application drivers or deployment rights are granted. The extra option is absent when already covered, paused, revoked or unavailable. To restore revoked access, explicitly request a new standing policy. If saving fails, product agreement still stands and independent authorized work can proceed.
+- **Read-only:** explore, share findings and plan. No builders or execution.
+- **Trusted Development:** recommended for a project whose code you trust. Main chooses the workers, reserves inputs, reviews private proposals, integrates them and arranges independent checks. The workbench discovers eligible source, tools and offline recipes, including project scripts. No per-worker permissions or manifests.
+- **Custom:** allow private proposals without execution or allow isolated checks without builders. Neither allows native checkout edits through managed calls.
 
-Main handles the integration. A worker can return a proposal but cannot approve its own work. If optional workers are unavailable, authorized inline work should continue.
+Revocation disables workspace access, including earlier grants while revoked. It does not erase prior policies or undo completed work. Existing narrower grants, explicit denials and pauses take precedence. The controls below are for existing operator policies, not setup steps. If optional delegation is unavailable, continue other authorized work.
+
+Only the scoped engineering runner is sandboxed. This decision does not grant or contain an operator's separate host access, an external shell or other extensions. Never use it to authorize credentials, paid services, deployment, publication, production access, destructive actions or system changes. A real device or privileged application driver still needs its own authority.
 
 | Action | OMP | Pi with the native worker policy |
 | --- | --- | --- |

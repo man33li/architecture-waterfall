@@ -12,7 +12,9 @@ import { reference } from '../memory.mjs';
 import { bindTester } from './witness.mjs';
 import { askRound, handoff, interaction, pending, present, productBrief } from './dialogue.mjs';
 import { additionalScope, finishOffer, grantGuidance, offer, reviewOffer } from './grants.mjs';
-import { pausedFor, policyFor, project, proposal, replacePolicy, setPaused } from '../builder/project-policy.mjs';
+import { explicitPolicy, pausedFor, policyFor, project, proposal, replacePolicy, setPaused } from '../builder/project-policy.mjs';
+import { registerTrust,restriction,summary as trustSummary } from './workbench/trust.mjs';
+import { trustFor } from './workbench/policy.mjs';
 import { registerWorkbench } from './workbench/pi.mjs';
 
 const key = 'aw.product.v1';
@@ -109,10 +111,26 @@ export function registerFactory(pi,buildersAvailable) {
   pi.on('session_start', start);
   pi.on('session_tree', start);
   const main = process.env.PI_SUBAGENT_CHILD !== '1';
-  if (main) registerWorkbench(pi);
+  if (main) {
+    registerWorkbench(pi);
+    registerTrust(pi,{host:'pi',enabled:trusted,held:()=>held,prior:ctx=>{
+      const record=explicitPolicy(root);
+      const restricted=Boolean(record || pausedFor(root) || process.env.PI_WORKFLOW_BUILDER_POLICY ||
+        ctx.sessionManager.getBranch().findLast(e=>e.type==='custom' && e.customType==='lean-workflow.builders.v1')?.data?.enabled===false);
+      return {restricted,builders:record?.status==='approved' ? record : undefined,generation:record?.generation};
+    }});
+    pi.on('tool_call',(event,ctx)=>{
+      if (!trusted(ctx)) return;
+      try {
+        const reason=restriction(trustFor(root,'pi'),event);
+        if (reason) return {block:true,reason};
+      } catch { return {block:true,reason:'Workspace access could not be verified'}; }
+    });
+  }
   const pool = main && registerSwarm(pi,trusted,()=>JSON.stringify([root,run,run ? flow('status').revision : null]));
   function display(ctx,detail) {
     const out = lines(view,workers,detail);
+    if (detail) out.push('Workspace: '+trustSummary(trustFor(root,'pi')));
     const active = pool && pool.summary(ctx);
     if (active) out.push(active);
     return out;
@@ -246,7 +264,7 @@ export function registerFactory(pi,buildersAvailable) {
     return {updated, detail};
   }
   function builderOffer(ctx,updated) {
-    const allowed=()=>main && trusted(ctx) && !held && !aborted && buildersAvailable() && !process.env.PI_WORKFLOW_BUILDER_POLICY;
+    const allowed=()=>main && trusted(ctx) && !held && !aborted && buildersAvailable() && !process.env.PI_WORKFLOW_BUILDER_POLICY && !trustFor(root,'pi');
     if (!allowed()) return;
     return reviewOffer(updated,requested=>{
       const current=policyFor(root);
@@ -471,7 +489,7 @@ export function registerFactory(pi,buildersAvailable) {
     checkPreflight,
     builderPaused() {
       if (!root) return true;
-      try { return pausedFor(root); } catch { return true; }
+      try { return pausedFor(root) || ['read','checks','revoked'].includes(trustFor(root,'pi')?.mode); } catch { return true; }
     },
     pauseBuilders(ctx,paused) {
       if (!trusted(ctx) || !ctx.hasUI) throw Error('Use a trusted interactive session');

@@ -1,0 +1,88 @@
+import fs from 'node:fs';
+import { discover } from './discovery.mjs';
+import { saveTrust,baseline } from './policy.mjs';
+
+const choices=new Map([
+  ['Cancel — keep current access',null],
+  ['Trusted Development — remember for this project','development'],
+  ['Read-only — explore, share and plan','read'],
+  ['Custom — private edits without execution','edits'],
+  ['Custom — isolated checks without builders','checks'],
+  ['Revoke Waterfall workspace access','revoked'],
+]);
+const modes={development:'Trusted Development',read:'Read-only',edits:'Custom: edits',checks:'Custom: checks',revoked:'Revoked'};
+export const trustGuide='Use /aw-trust as the single developer control. Never infer authority from project activation or plan agreement. In Trusted Development, use aw_work scope, discover dependencies, run the available offline recipes and delegate private edits directly. Keep normal engineering administration internal. No host changes, credential access, publication, deployment, paid operations or destructive actions are included.';
+export function summary(trust) {
+  if (!trust) return 'No workspace decision; existing explicit permissions only';
+  return `${modes[trust.mode]}${trust.limited ? ' · existing builder limits' : ''}${trust.manual ? ' · explicit engineering policy' : ''}`;
+}
+
+export function registerTrust(pi,{host,enabled,prior,held,enroll,activate}) {
+  pi.registerCommand('aw-trust',{description:'Review, remember or revoke workspace access. /aw-trust status shows the current decision.',
+    async handler(args,ctx) {
+      if (!ctx.hasUI) return;
+      const notify=(text,level='info')=>ctx.ui.notify(text,level);
+      try {
+        if (!enabled(ctx)) throw Error('Use an enabled, trusted main project');
+        const root=fs.realpathSync(ctx.cwd),session=ctx.sessionManager.getSessionId();
+        const before=baseline(root,host), previous=prior(ctx);
+        const status=summary(before.trust)+(previous.enroll ? ' · Waterfall inactive' : '');
+        if (args.trim()==='status') return notify(`${root}\n${status}`);
+        if (args.trim()) throw Error('Use /aw-trust or /aw-trust status');
+        const locked=held(ctx);
+        let scope;
+        try { scope=discover(root,previous.builders); }
+        catch { scope={read:[],write:[],stacks:[],missing:['discovery unavailable'],commands:{},unavailable:true}; }
+        const title=[`Waterfall project authorization · ${host}`,JSON.stringify(root),`Current: ${status}`,
+          previous.enroll ? 'Selecting access also enables Waterfall tracking here.' : '',
+          'Recommended: Trusted Development. Remember until changed or revoked.',
+          'Eligible source and shared findings; private edits, offline builds, tests, diagnostics and disposable app checks.',
+          'Development and checks can run project code inside the sandbox. New eligible sources and tools are discovered automatically. Host permissions are separate.',
+          'No credentials, deployment, host changes, paid or destructive actions. Existing restrictions remain.',
+          `Detected: ${scope.stacks.join(', ') || 'source only'}. Unavailable: ${scope.missing.join(', ') || 'none detected'}.`,
+          previous.restricted ? 'Existing builder restrictions take precedence.' : '',
+          before.manual ? 'Existing engineering policy takes precedence.' : '',
+          locked ? 'Planning only: no new development rights.' : ''].filter(Boolean).join('\n');
+        const options=[...choices.keys()].filter(k=>!(locked || scope.unavailable) || [null,'read','revoked'].includes(choices.get(k)));
+        let answer;
+        if (host==='omp') {
+          const escape=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+          const form=`<form><h2>Project authorization</h2><p>${escape(title).replaceAll('\\n','<br>')}</p>`+
+            `<label>Workspace access<select name="level">${options.map(k=>`<option value="${choices.get(k) ?? 'cancel'}">${escape(k)}</option>`).join('')}</select></label></form>`;
+          const reply=await ctx.ui.formDialog(form);
+          if (!reply?.timedOut && !reply?.cancelled && !reply?.notes?.length)
+            answer=options.find(k=>choices.get(k)===reply?.data?.level);
+        } else answer=await ctx.ui.select(title,options);
+        const mode=choices.get(answer);
+        if (!mode || !options.includes(answer)) return notify('Workspace access unchanged.');
+        if (!enabled(ctx) || session!==ctx.sessionManager.getSessionId() || fs.realpathSync(ctx.cwd)!==root ||
+            held(ctx)!==locked || ctx.hasPendingMessages() || ctx.signal?.aborted || JSON.stringify(prior(ctx))!==JSON.stringify(previous))
+          throw Error('Project or authorization changed; no decision saved');
+        if (!['read','revoked'].includes(mode) && JSON.stringify(discover(root,previous.builders))!==JSON.stringify(scope))
+          throw Error('Discovered inputs changed. Review the workspace again.');
+        const register=previous.enroll && mode!=='revoked';
+        const saved=saveTrust(root,host,before,mode,previous,register ? enroll : undefined);
+        if (register) await activate(ctx);
+        return notify(`Workspace saved: ${summary(saved)}${previous.restricted?' · existing restrictions retained':''}`);
+      } catch(error) { return notify('Waterfall: '+error.message,'warning'); }
+    }});
+}
+
+// This is a guard on managed tool calls, not an OS sandbox for the main process.
+const inspection=new Set(['read','grep','glob','ls','find','aw_inspect','aw_recall','aw_lint','aw_status','aw_discuss','aw_plan','aw_progress','aw_swarm','aw_work','todo','ask','wait','subagent_status','subagent_wait','subagent_stop','subagent_inspector','subagent_agents','yield']);
+export function restriction(trust,event) {
+  if (!trust) return;
+  const {mode}=trust,tool=event.toolName;
+  if (tool==='aw_delegate' || (tool==='builder_policy' && event.input.action==='request')) return 'Use /aw-trust to change workspace access';
+  if (mode==='development') return;
+  const edit=mode==='edits';
+  if (tool==='builder_policy' && event.input.action==='inspect') return;
+  if (inspection.has(tool)) return;
+  if (edit && ['aw_scope','aw_handoff','prepare_builder_lane','builder_handoff'].includes(tool)) return;
+  if (tool==='task' || tool==='subagent') {
+    const items=event.input.tasks ?? [event.input];
+    if (tool==='subagent' && ['status','result','stop'].includes(event.input.action)) return;
+    if (mode!=='revoked' && items.every(row=>row.agent && (!row.agent.includes('builder') || edit) && !row.agent.includes('tester'))) return;
+  }
+  return `Workspace ${modes[mode]} does not allow ${tool}. Use /aw-trust to change access.`;
+}

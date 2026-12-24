@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { trustFor } from './workbench/policy.mjs';
 import { accessList, builderSnapshot, rejectSecrets, updateBuilders } from './service.mjs';
 import { additionalScope, finishOffer, grantChoice, grantGuidance, offer, reviewOffer } from './grants.mjs';
 
@@ -133,7 +134,7 @@ export function registerPlanning(pi, host) {
   }
 
   function builderOffer(ctx,view) {
-    const allowed=()=>host.enabled(ctx) && host.buildersEnabled() && !host.held && !host.deferred.has('grant') &&
+    const allowed=()=>host.enabled(ctx) && host.buildersEnabled() && !host.held && !trustFor(host.root,'omp') && !host.deferred.has('grant') &&
       ctx.sessionModes?.getState().plan.status!=='active';
     if (!allowed()) return;
     return reviewOffer(view,requested=>{

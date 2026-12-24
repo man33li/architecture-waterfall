@@ -4,8 +4,8 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { clean, registered, rejectSecrets, request, result } from './service.mjs';
 import { description, schema, workspace } from './workbench/index.mjs';
-import { expand } from './workbench/source.mjs';
-import { rightsFor } from './workbench/policy.mjs';
+import { rightsFor,trustFor } from './workbench/policy.mjs';
+import { inputsFor } from './workbench/discovery.mjs';
 import { roles } from './roles.mjs';
 import { authorize, bind, copy, handoff, holdInline, lanes, launch, propose, readFile, recover, runCheck, send, useLane } from './workspace.mjs';
 
@@ -106,9 +106,10 @@ function registerMain(pi, host) {
       for (const {name, read=[], write=[], create=[], tests=[],commands=[],discovery} of args.lanes) {
         if (ready.has(name) || current.some(l => l.scope?.name === name)) throw Error(`Already assigned: ${name}`);
         if (!write.length && !create.length) throw Error('Use a read-only role for non-writers');
-        const scope = {name, read:read.filter(f => !write.includes(f) && !f.endsWith('/')), write, create, tests,commands};
+        const scope = {name, read:read.filter(f => !write.includes(f) && !f.endsWith('/')), write, create, tests,commands,
+          workspace:trustFor(host.root,'omp')?.generation};
         const policy=authorize(host.root, scope);
-        scope.read=expand(host.root,read.filter(f=>!write.includes(f)),[...write,...create],policy.read,discovery);
+        scope.read=inputsFor(host.root,read,[...write,...create],policy,discovery);
         authorize(host.root,scope);
         const engineering=rightsFor(host.root,'omp','builder') ?? rightsFor(host.root,'omp','complex-builder');
         ready.set(name, {scope, run, generation:host.generation,engineering:engineering?.generation});

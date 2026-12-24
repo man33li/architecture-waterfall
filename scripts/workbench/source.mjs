@@ -35,7 +35,8 @@ export function snapshot(root,file) {
 export function sourceText(root,file) { return snapshot(root,file).text; }
 
 // Resolve requested trees before the host reserves the exact files, not afterwards.
-export function expand(root,inputs,write,allowed,mode='tree') {
+export function expand(root,inputs,write,allowed,mode='tree',include,limit=256) {
+  if (include && inputs.some(f=>!f.endsWith('/') && (!covers(allowed,f) || !include(f)))) throw Error('Not an eligible development file');
   const dirs=inputs.filter(f=>f.endsWith('/'));
   if (!dirs.length && mode==='tree') return inputs;
   const files=new Set(inputs.filter(f=>!f.endsWith('/'))), targets=new Set(write);
@@ -52,7 +53,7 @@ export function expand(root,inputs,write,allowed,mode='tree') {
         const name=prefix+entry.name;
         try { sourceName(name); } catch { continue; }
         if (entry.isDirectory()) walk(name+'/');
-        else if (entry.isFile() && !targets.has(name)) available.add(name);
+        else if (entry.isFile() && !targets.has(name) && (!include || include(name))) available.add(name);
       }
     } finally { stream.closeSync(); }
   }
@@ -81,7 +82,7 @@ export function expand(root,inputs,write,allowed,mode='tree') {
       }
     }
   } else throw Error('Expected tree or imports');
-  if (files.size+write.length>256) throw Error('Use imports mode or a smaller subtree (256 files per lane)');
+  if (files.size+write.length>limit) throw Error('Use imports mode or a smaller subtree (256 files per lane)');
   return [...files].sort();
 }
 

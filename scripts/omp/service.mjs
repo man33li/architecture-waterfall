@@ -79,6 +79,17 @@ function withRegistration(dir,root,change) {
   } finally { fs.closeSync(fd); }
 }
 
+export function unenrolled(root) {
+  return !fs.lstatSync(permitFile(home,root),{throwIfNoEntry:false});
+}
+
+export function enrollProject(root) {
+  withRegistration(home,root,identity=>{
+    if (!unenrolled(root)) throw Error('Project registration changed');
+    return {...identity,policy:{}};
+  });
+}
+
 export function saveProject(dir, root, policy) {
   // A null policy is an explicit exclusion, even inside an approved parent.
   withRegistration(dir,root,identity=>({...identity,policy}));
@@ -168,7 +179,6 @@ export function projectPolicy(root) {
   }
 }
 export const registered = root => Boolean(projectPolicy(root));
-export const delegation = root => projectPolicy(root)?.builders ?? null;
 export const permitted = (paths, file) => paths.some(p => p.endsWith('/') ? file.startsWith(p) : file === p);
 
 export function accessList(values = []) {

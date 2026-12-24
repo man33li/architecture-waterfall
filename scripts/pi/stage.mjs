@@ -143,6 +143,7 @@ try {
     fs.accessSync(path.join(staged, 'PLANNING.md'), fs.constants.R_OK);
     for (const name of ['capabilities.mjs','routing.mjs','fanout.mjs','grants.mjs'])
       fs.copyFileSync(path.join(staged,name), path.join(dest,'factory',name));
+    if (routed==='engineering') fs.rmSync(path.join(dest,'factory/workbench'),{recursive:true});
     copy(path.join(staged,'workbench'),path.join(dest,'factory','workbench'));
     for (const name of ['monitor','widget','dialogue','roles','swarm']) {
       const file = path.join(dest, 'factory', name + '.mjs');
@@ -162,12 +163,13 @@ try {
     copy(path.join(here, 'profiles'), path.join(dest, 'profiles'));
   }
   if (!upgrade) {
-    if (routed !== 'native' && routed !== 'approval') {
+    if (!['native','approval','engineering'].includes(routed)) {
       applyPatch(routed === 'routed' ? 'native-routing.patch' : 'routing.patch');
       applyPatch('preflight.patch');
     }
-    if (routed !== 'approval') applyPatch('approval.patch');
-    applyPatch('workbench.patch');
+    if (!['approval','engineering'].includes(routed)) applyPatch('approval.patch');
+    if (routed!=='engineering') applyPatch('workbench.patch');
+    applyPatch('trust.patch');
     const file = path.join(dest,'SKILL.md');
     const current = fs.readFileSync(file,'utf8');
     const start = heading(current,routing);

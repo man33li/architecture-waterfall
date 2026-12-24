@@ -92,6 +92,10 @@ def keyboard(enter, expect, press):
     expect(FINAL)
     enter('/aw-status')
     expect('Proven', 'Greet Ada by name')
+    enter('/aw-trust')
+    expect('Waterfall project authorization','Trusted Development','Read-only')
+    press(b'\x1b[B\r')
+    expect('Workspace saved: Trusted Development')
 
 
 def setup(root,env):

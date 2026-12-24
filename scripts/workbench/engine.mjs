@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { digest, sourceName } from './source.mjs';
 import { runtimes } from './policy.mjs';
+import { screen } from './discovery.mjs';
 
 const MiB=1024*1024;
 function sandbox(dir,argv,seconds,bytes,assets=[]) {
@@ -57,10 +58,10 @@ function language(server,req,send,done) {
   };
 }
 
-function execute(args,seconds,signal,server,req) {
+function execute(args,seconds,signal,server,req,current) {
   return new Promise((resolve,reject)=>{
     signal?.throwIfAborted();
-    const child=spawn('/usr/bin/systemd-run',['--user','--scope','--quiet','-p','TasksMax=64','-p','MemoryMax=2G',
+    const child=spawn('/usr/bin/systemd-run',['--user','--scope','--quiet','--expand-environment=no','-p','TasksMax=64','-p','MemoryMax=2G',
       '-p',`RuntimeMaxSec=${seconds+2}s`,'--','/usr/bin/bwrap',...args],
       {env:{XDG_RUNTIME_DIR:`/run/user/${process.getuid()}`},cwd:'/',stdio:['pipe','pipe','pipe']});
     const chunks=[];
@@ -68,6 +69,9 @@ function execute(args,seconds,signal,server,req) {
     const stop=error=>{reason ??= error; child.kill('SIGKILL');};
     const abort=()=>stop('Aborted');
     const timer=setTimeout(()=>stop('Command timed out'),seconds*1000);
+    const guard=setInterval(()=>{
+      try { current(); } catch { stop('Engineering grant changed'); }
+    },250);
     signal?.addEventListener('abort',abort,{once:true});
     child.on('error',e=>{reason=e.message;});
     child.stdin.on('error',e=>{if (answer===undefined) stop(e.message);});
@@ -99,10 +103,10 @@ function execute(args,seconds,signal,server,req) {
       });
     }
     child.on('close',(code,sig)=>{
-      clearTimeout(timer);signal?.removeEventListener('abort',abort);
+      clearInterval(guard);clearTimeout(timer);signal?.removeEventListener('abort',abort);
       if (reason) return reject(Error(reason));
       const output=Buffer.concat(chunks).toString('utf8');
-      if (server && answer===undefined) return reject(Error('Language server unavailable: '+output.slice(0,300)));
+      if (server && answer===undefined) return reject(Error('Language server unavailable: '+output));
       resolve(server ? {answer} : {exit:code,signal:sig,passed:code===0,output});
     });
   });
@@ -134,8 +138,16 @@ export async function engine(view,req,signal) {
     }
     const seconds=rule?.seconds ?? 30;
     const setupMs=performance.now()-start;
-    const result=await execute(sandbox(dir,(rule ?? server).argv,seconds,bytes,rights.assets),seconds,signal,server,req);
+    const argv=(rule ?? server).argv;
+    // Project scripts and package managers can write only in the disposable copy.
+    const command=rule?.disposable ? ['/usr/bin/bash','--noprofile','--norc','-ec',
+      'mkdir /tmp/project; cp -R /work/. /tmp/project; cd /tmp/project; export HOME=/tmp PYTHONDONTWRITEBYTECODE=1 npm_config_offline=true GOCACHE=/tmp/cache; exec "$@"',
+      'aw',...argv] : argv;
+    view.current();
+    const result=await execute(sandbox(dir,command,seconds,bytes,rights.assets),seconds,signal,server,req,view.current);
+    view.current();
     for (const [file,hash] of inputs) if (digest(read(file))!==hash) throw Error('Inputs changed while running; discard this result');
+    screen(result);
     reject(result);
     const log=view.logs && rule && path.join(view.logs,'log-'+digest(rights.generation+req.id));
     if (log) fs.rmSync(log,{force:true});

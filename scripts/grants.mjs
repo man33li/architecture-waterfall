@@ -1,7 +1,7 @@
 const kinds = ['read','write','create'];
 const covers = (scope,file) => scope === file || (scope.endsWith('/') && file.startsWith(scope));
 export const grantChoice = 'Agree and save project builder access';
-export const grantGuidance = 'For an implementation brief use intent:deliver and propose minimal builders {read,write,create} paths (directory prefixes end in /). Only the developer can save these additional private-copy permissions. Never include commands or protected evidence. For planning only use intent:plan. Reuse standing grants on small tasks too; if unavailable continue authorized work inline.';
+export const grantGuidance = 'Use /aw-trust for project authority. Reuse it without prompting. Use intent:plan for planning only, intent:deliver for implementation. Only include builders for explicitly requested limited edits without a workspace decision. Continue independent authorized work inline.';
 
 export function reviewOffer(view,prepare) {
   if (!view.planning?.builders) return;
