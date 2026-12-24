@@ -94,7 +94,7 @@ class Host:
             agent = self.home / '.omp/agent'
             agent.mkdir(parents=True)
             # Never inherit credentials, proxy routes, live sessions or settings. Block non-loopback HTTP.
-            self.env = dict(PATH=os.environ['PATH'], HOME=str(self.home), TMPDIR=str(self.tmp),
+            self.env = dict(PATH=os.environ['PATH'], HOME=str(self.home), TMPDIR=str(self.tmp), AW_MODE='project',
                             LANG='C.UTF-8', TERM='xterm-256color', SHELL='/bin/bash', OTEL_SDK_DISABLED='true',
                             HTTP_PROXY='http://127.0.0.1:1', HTTPS_PROXY='http://127.0.0.1:1', NO_PROXY='127.0.0.1')
             for key in ('CONFIG_HOME', 'CACHE_HOME', 'DATA_HOME', 'STATE_HOME', 'RUNTIME_DIR'):

@@ -1,25 +1,31 @@
 import fs from 'node:fs';
 import { discover } from './discovery.mjs';
-import { saveTrust,baseline } from './policy.mjs';
+import { saveTrust,baseline,trustFor } from './policy.mjs';
+
+export function projectMode(root,host,resuming) {
+  if (process.env.AW_MODE==='ordinary') return false;
+  const decision=trustFor(root,host);
+  if (decision?.generation==='replaced') return false;
+  return resuming || process.env.AW_MODE==='project' || Boolean(decision && decision.mode!=='revoked');
+}
 
 const choices=new Map([
   ['Cancel — keep current access',null],
-  ['Trusted Development — remember for this project','development'],
+  ['Waterfall + Trusted Development — remember for this project','development'],
   ['Read-only — explore, share and plan','read'],
   ['Custom — private edits without execution','edits'],
   ['Custom — isolated checks without builders','checks'],
   ['Revoke Waterfall workspace access','revoked'],
 ]);
 const modes={development:'Trusted Development',read:'Read-only',edits:'Custom: edits',checks:'Custom: checks',revoked:'Revoked'};
-export const trustGuide='Use /aw-trust as the single developer control. Never infer authority from project activation or plan agreement. In Trusted Development, use aw_work scope, discover dependencies, run the available offline recipes and delegate private edits directly. Keep normal engineering administration internal. No host changes, credential access, publication, deployment, paid operations or destructive actions are included.';
+export const trustGuide='Reuse the developer’s project choice. /aw-enable includes workspace authorization; never require a second /aw-trust step. Never infer authority from loading, registration or plan agreement. In Trusted Development, use aw_work scope, discover dependencies, run the available offline recipes and delegate private edits directly. Keep normal engineering administration internal. No host changes, credential access, publication, deployment, paid operations or destructive actions are included.';
 export function summary(trust) {
   if (!trust) return 'No workspace decision; existing explicit permissions only';
   return `${modes[trust.mode]}${trust.limited ? ' · existing builder limits' : ''}${trust.manual ? ' · explicit engineering policy' : ''}`;
 }
 
 export function registerTrust(pi,{host,enabled,prior,held,enroll,activate}) {
-  pi.registerCommand('aw-trust',{description:'Review, remember or revoke workspace access. /aw-trust status shows the current decision.',
-    async handler(args,ctx) {
+  async function handler(args,ctx) {
       if (!ctx.hasUI) return;
       const notify=(text,level='info')=>ctx.ui.notify(text,level);
       try {
@@ -28,13 +34,14 @@ export function registerTrust(pi,{host,enabled,prior,held,enroll,activate}) {
         const before=baseline(root,host), previous=prior(ctx);
         const status=summary(before.trust)+(previous.enroll ? ' · Waterfall inactive' : '');
         if (args.trim()==='status') return notify(`${root}\n${status}`);
-        if (args.trim()) throw Error('Use /aw-trust or /aw-trust status');
+        if (args.trim()) throw Error('Use /aw-enable, /aw-trust or /aw-trust status');
+        if (process.env.AW_MODE==='ordinary') throw Error('Restart without AW_MODE=ordinary to change workspace access');
         const locked=held(ctx);
         let scope;
         try { scope=discover(root,previous.builders); }
         catch { scope={read:[],write:[],stacks:[],missing:['discovery unavailable'],commands:{},unavailable:true}; }
         const title=[`Waterfall project authorization · ${host}`,JSON.stringify(root),`Current: ${status}`,
-          previous.enroll ? 'Selecting access also enables Waterfall tracking here.' : '',
+          'Selecting access enables Waterfall for this checkout on this host. Use AW_MODE=ordinary for one ordinary launch.',
           'Recommended: Trusted Development. Remember until changed or revoked.',
           'Eligible source and shared findings; private edits, offline builds, tests, diagnostics and disposable app checks.',
           'Development and checks can run project code inside the sandbox. New eligible sources and tools are discovered automatically. Host permissions are separate.',
@@ -62,10 +69,24 @@ export function registerTrust(pi,{host,enabled,prior,held,enroll,activate}) {
           throw Error('Discovered inputs changed. Review the workspace again.');
         const register=previous.enroll && mode!=='revoked';
         const saved=saveTrust(root,host,before,mode,previous,register ? enroll : undefined);
-        if (register) await activate(ctx);
+        if (mode!=='revoked') await activate(ctx);
         return notify(`Workspace saved: ${summary(saved)}${previous.restricted?' · existing restrictions retained':''}`);
       } catch(error) { return notify('Waterfall: '+error.message,'warning'); }
-    }});
+  }
+  pi.registerCommand('aw-enable',{description:'Enable Waterfall and choose access for this checkout',handler});
+  pi.registerCommand('aw-trust',{description:'Review, change or revoke workspace access. /aw-trust status shows the current decision.',handler});
+}
+
+export function workspaceGuard(ctx,host,event,active) {
+  if (!ctx.isProjectTrusted()) return;
+  try {
+    const trust=trustFor(fs.realpathSync(ctx.cwd),host);
+    if (!trust || (!active && trust.generation==='replaced')) return;
+    const reason=restriction(trust,event);
+    if (reason) return {block:true,reason};
+    if (!active && trust.mode!=='development' && ['task','subagent'].includes(event.toolName))
+      return {block:true,reason:'Restricted projects require scoped delegation'};
+  } catch { return {block:true,reason:'Workspace access could not be verified'}; }
 }
 
 // This is a guard on managed tool calls, not an OS sandbox for the main process.

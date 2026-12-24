@@ -243,17 +243,18 @@ def planning():
 
 def activation():
     script = Script()
-    answers = iter([True,False,True])
+    answers = iter([False,True])
     def answer(event):
         assert event['method']=='confirm'
         return {'confirmed':next(answers)}
     with Host(script,answer,configured=True) as h:
-        other = h.tmp/'another'
-        other.mkdir()
+        other = h.root
+        del h.env['AW_MODE']
         with h.rpc(root=other) as rpc:
             script.prompt(rpc,'Before activation',text('Not active.'))
             assert not {'aw_plan','aw_inspect'} & tools(h.requests[-1])
-            rpc.prompt('/aw-enable')
+        h.env['AW_MODE']='project'
+        with h.rpc(root=other) as rpc:
             assert json.loads(script.tool(rpc,'aw_inspect',{'include':['verification']}))=={'verification':None}
             grant_args = {'read':['rules'],'write':['src/'],'create':[]}
             assert 'declined' in script.tool(rpc,'aw_delegate',grant_args,error=True)

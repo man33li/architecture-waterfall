@@ -17,6 +17,10 @@ def active(script, h, rpc, expected):
     assert messages(req,'system').count('Efficiency by design.') == int(expected)
     assert ('aw_inspect' in tools(req)) == expected
     assert ('aw_plan' in tools(req)) == expected
+    if not expected:
+        assert {'bash','write','task'} <= tools(req)
+        assert not any(name.startswith('aw_') for name in tools(req))
+        assert 'aw-builder' not in json.dumps(req['tools'])
     return messages(req,'user')
 
 
@@ -36,6 +40,16 @@ def automatic():
             root.mkdir(mode=0o700)
             (root/'rules').write_text('identical source')
         note = {'key':'decision','fact':'First project only','why':'Coverage','revisit':'Change','files':['rules']}
+        del h.env['AW_MODE']
+        before=set((h.package/'projects').iterdir())
+        with h.rpc(root=left) as rpc:
+            active(script,h,rpc,False)
+            script.tool(rpc,'write',{'path':'homework.txt','content':'finished'})
+            assert (left/'homework.txt').read_text()=='finished'
+        assert before==set((h.package/'projects').iterdir())
+        with h.rpc() as rpc:
+            active(script,h,rpc,False)
+        h.env['AW_MODE']='project'
         with h.rpc(root=left) as rpc:
             active(script,h,rpc,True)
             script.tool(rpc,'aw_remember',note)
@@ -54,12 +68,19 @@ def automatic():
             data = json.loads(script.tool(rpc,'aw_inspect',{'include':['memory','plans','verification']}))
             assert not data['memory']['notes'] and not data['plans'] and data['verification'] is None
             script.tool(rpc,'aw_remember',dict(note,fact='Second project only'))
+        del h.env['AW_MODE']
+        with h.rpc(root=left) as rpc:
+            assert note['fact'] not in active(script,h,rpc,False)
         with h.rpc(root=left,session=session) as rpc:
             context = active(script,h,rpc,True)
             assert context.count(note['fact']) == 1 and 'Second project only' not in context
             assert json.loads(script.tool(rpc,'aw_progress',{'op':'status'}))['run'] == plan['run']
         with h.rpc(root=left,flags=['--continue']) as rpc:
             assert plan['run'] in active(script,h,rpc,True)
+        h.env['AW_MODE']='ordinary'
+        with h.rpc(root=left) as rpc:
+            assert plan['run'] not in active(script,h,rpc,False)
+        h.env['AW_MODE']='project'
         with h.rpc(root=right,flags=['--extension',h.package,'--skill',REPO]) as rpc:
             assert active(script,h,rpc,True).count('Second project only') == 1
             assert 'skill://architecture-waterfall' not in messages(h.requests[-1],'system')
@@ -90,7 +111,7 @@ def automatic():
         fresh.mkdir(mode=0o700)
         with h.rpc(root=fresh) as rpc:
             active(script,h,rpc,False)
-    print('OMP: default startup, --continue, resume, one policy, isolated memory, no automatic grants, exclusions, identity checks and --no-extensions passed.')
+    print('OMP: ordinary startup, explicit project launch, --continue, resume, isolated memory, exclusions, identity checks and --no-extensions passed.')
 
 
 if __name__ == '__main__':

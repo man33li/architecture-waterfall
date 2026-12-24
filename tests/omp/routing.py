@@ -86,18 +86,22 @@ def main():
             team.queue.append(call('task',dict(context='Inspect',tasks=[item])))
             rpc.prompt('Do not silently substitute an older model')
             assert 'No legacy substitution' in messages(h.requests[-1],'user') and 'NoSol' not in team.seen
-        with h.rpc(flags=['--no-extensions']) as rpc:
-            def legacy(req):
-                if 'task' in tools(req):
-                    if team.queue: return team.queue.pop(0)
-                else:
-                    assert req['model']=='fixture', req['model']
-                    team.seen.add('Legacy')
-                return text('Done.')
-            h.respond=legacy
-            team.queue.append(call('task',{'context':'Only read', 'tasks':[{'agent':'cross-researcher','name':'Legacy','task':'Read','solutionSpace':'one'}]}))
-            rpc.prompt('Use old profile')
-            assert 'Legacy' in team.seen and 'aw_plan' not in tools(h.requests[-1])
+        def legacy(req):
+            assert 'aw_work' not in tools(req) and 'aw_plan' not in tools(req)
+            if 'task' in tools(req):
+                if team.queue: return team.queue.pop(0)
+            else:
+                assert req['model']=='fixture', req['model']
+                team.seen.add('Legacy')
+            return text('Done.')
+        h.respond=legacy
+        del h.env['AW_MODE']
+        for flags in [[], ['--no-extensions']]:
+            team.seen.discard('Legacy')
+            with h.rpc(flags=flags) as rpc:
+                team.queue.append(call('task',{'context':'Only read', 'tasks':[{'agent':'cross-researcher','name':'Legacy','task':'Read','solutionSpace':'one'}]}))
+                rpc.prompt('Use old profile')
+                assert 'Legacy' in team.seen
     print('OMP provider: preset and custom effort edits, task override, dynamic research and reviewer, resume, unavailable model, legacy denial and opt-out passed.')
 
 if __name__=='__main__': main()

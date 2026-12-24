@@ -189,10 +189,7 @@ function registerMain(pi, host) {
   pi.on('session_start', (_event, ctx) => {
     conflicts.clear();
     prepared.clear();
-    if (ctx.agent.kind === 'main') {
-      const root = fs.realpathSync(ctx.cwd);
-      if (registered(root)) recover(root);
-    }
+    if (host.enabled(ctx)) recover(host.root);
   });
 }
 
@@ -237,7 +234,7 @@ function registerWorker(pi, host) {
       } catch(e) { return result(message(e),true); }
     }});
   pi.on('context',(event,ctx)=>{
-    if (child(ctx) || !event.messages.length || (ctx.agent.kind!=='main' && !Object.hasOwn(roles,ctx.agent.name))) return;
+    if (child(ctx) || !event.messages.length || (ctx.agent.kind==='main' ? !host.enabled(ctx) : !Object.hasOwn(roles,ctx.agent.name))) return;
     try {
       const content=view(ctx).brief();
       if (content) return {messages:[{role:'user',content,timestamp:Date.now()},...event.messages]};

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { accessList, activateProject, builderSnapshot, clean, enrollProject, home, pauseBuilders, projectKey, projectPolicy, registered, rejectSecrets, request, result, saveProject, unenrolled, updateBuilders } from './service.mjs';
+import { accessList, activateProject, builderSnapshot, clean, enrollProject, home, pauseBuilders, projectKey, projectPolicy, registered, rejectSecrets, request, result, unenrolled, updateBuilders } from './service.mjs';
 import { delegation } from './workspace.mjs';
 import { lines, summary } from './widget.mjs';
 import { inputSchema, inspectArgs, inspectDescription } from './capabilities.mjs';
@@ -13,7 +13,7 @@ import { alias, roles } from './roles.mjs';
 import { router } from './routing.mjs';
 import { registerSwarm } from './swarm.mjs';
 import { guidance } from './workbench/index.mjs';
-import { registerTrust,restriction,summary as trustSummary } from './workbench/trust.mjs';
+import { projectMode,registerTrust,restriction,summary as trustSummary,workspaceGuard } from './workbench/trust.mjs';
 import { trustFor } from './workbench/policy.mjs';
 
 const key = 'architecture-waterfall.omp.v1';
@@ -150,16 +150,18 @@ export default function waterfall(pi) {
     if (ctx.hasUI) ctx.ui.setWidget(key,undefined);
     const root = currentDirectory(ctx);
     if (!ctx.isProjectTrusted()) return;
+    const entry = ctx.sessionManager.getBranch().findLast(e => e.type === 'custom' && e.customType === key);
+    const saved = entry?.data?.project === projectKey(root) ? entry.data : null;
     try {
-      if (!activateProject(root)) return;
+      if (!projectMode(root,'omp',Boolean(saved?.run))) return;
+      if (!(process.env.AW_MODE==='project' ? activateProject(root) : registered(root))) return;
     } catch (error) {
       if (ctx.hasUI) ctx.ui.notify('Waterfall inactive: '+clean(error.message),'warning');
       return;
     }
     host.root = root;
-    const entry = ctx.sessionManager.getBranch().findLast(e => e.type === 'custom' && e.customType === key);
-    if (entry?.data?.project === projectKey(root)) {
-      selected = entry.data;
+    if (saved) {
+      selected = saved;
       host.run = selected.run;
       host.held = selected.held === true;
       host.builders = selected.builders !== false;
@@ -187,46 +189,47 @@ export default function waterfall(pi) {
     },
   });
 
-  async function enableTools(ctx) {
+  async function syncMain(ctx) {
     restore(ctx);
-    await pi.setActiveTools([...new Set([...pi.getActiveTools(),...inactive])]);
-    inactive = [];
+    const active = pi.getActiveTools();
+    if (host.root) {
+      if (inactive.length) await pi.setActiveTools([...new Set([...active,...inactive])]);
+      inactive = [];
+      if (ctx.skills?.some(s=>s.name==='architecture-waterfall')) await ctx.hideSkill('architecture-waterfall');
+    } else {
+      const remove = active.filter(name=>tools.has(name) || name==='aw_work');
+      if (!remove.length) return;
+      inactive = remove;
+      await pi.setActiveTools(active.filter(name=>!remove.includes(name)));
+    }
   }
-  registerTrust(pi,{host:'omp',enabled:ctx=>host.enabled(ctx) ||
-      (isMain(ctx) && ctx.isProjectTrusted() && !host.root && unenrolled(currentDirectory(ctx))),
-    enroll:enrollProject,activate:enableTools,
+  registerTrust(pi,{host:'omp',enabled:ctx=>isMain(ctx) && ctx.isProjectTrusted() &&
+      (registered(currentDirectory(ctx)) || unenrolled(currentDirectory(ctx))),
+    enroll:enrollProject,activate:async ctx=>{ if (!host.enabled(ctx)) await syncMain(ctx); },
     held:ctx=>host.held || ctx.sessionModes?.getState().plan.status==='active',
-    prior:()=>{
-      if (!host.root) return {enroll:true};
-      const {generation,policy}=builderSnapshot(host.root);
+    prior:ctx=>{
+      const root=currentDirectory(ctx);
+      if (unenrolled(root)) return {enroll:true};
+      const {generation,policy}=builderSnapshot(root);
       return {generation,builders:policy.builders,restricted:Boolean(policy.builders || policy.buildersPaused || policy.buildersRevoked || !host.builders)};
     }});
   pi.on('tool_call',(event,ctx)=>{
-    if (!host.enabled(ctx)) return;
-    try {
-      const reason=restriction(trustFor(host.root,'omp'),event);
-      if (reason) return {block:true,reason};
-    } catch { return {block:true,reason:'Workspace access could not be verified'}; }
+    if (isMain(ctx)) return workspaceGuard(ctx,'omp',event,Boolean(host.root));
   });
   registerMemory(pi,host);
   registerPlanning(pi,host);
   registerEvidence(pi,host);
 
   pi.on('session_start', async (_event,ctx) => {
-    restore(ctx);
+    if (isMain(ctx)) return syncMain(ctx);
     const role = ctx.agent.name;
     const allowed = Object.hasOwn(roles,role) ? roles[role][0] : undefined;
-    if (!isMain(ctx) && role !== 'aw-builder' && role !== 'aw-complex-builder') {
+    if (role !== 'aw-builder' && role !== 'aw-complex-builder') {
       const active = pi.getActiveTools();
-      await pi.setActiveTools(active.filter(name => allowed ? allowed.includes(name) || name === 'yield' : !tools.has(name)));
-    } else if (isMain(ctx) && !host.root) {
-      const active = pi.getActiveTools();
-      inactive = active.filter(name=>tools.has(name) || name==='aw_work');
-      await pi.setActiveTools(active.filter(name=>!inactive.includes(name)));
+      await pi.setActiveTools(active.filter(name => allowed ? allowed.includes(name) || name === 'yield' : !tools.has(name) && name!=='aw_work'));
     }
-    if (host.root && ctx.skills?.some(s=>s.name==='architecture-waterfall')) await ctx.hideSkill('architecture-waterfall');
   });
-  for (const event of ['session_switch','session_tree','session_branch','session_clear']) pi.on(event,(_e,ctx)=>restore(ctx));
+  for (const event of ['session_switch','session_tree','session_branch','session_clear']) pi.on(event,(_e,ctx)=>{ if (isMain(ctx)) return syncMain(ctx); });
   pi.on('session_shutdown',(_e,ctx)=>{ clearTurn(); host.root = null; if (ctx.hasUI && isMain(ctx)) ctx.ui.setWidget(key,undefined); });
   pi.on('session_compact',(_e,ctx)=>{ if (host.enabled(ctx)) host.safeRefresh(ctx); });
   const routing = router(pi,ctx=>host.enabled(ctx),()=>host.run);
@@ -282,11 +285,19 @@ export default function waterfall(pi) {
   });
   // The task description is a cached discovery snapshot, not an authorization boundary.
   pi.on('before_provider_request',({payload},ctx)=>{
-    if (!host.enabled(ctx) || !Array.isArray(payload.tools)) return;
+    if (!isMain(ctx) || !Array.isArray(payload.tools)) return;
+    const enabled = host.enabled(ctx);
     const tools = payload.tools.map(tool=>{
       const fn = tool.function ?? tool;
       if (fn.name!=='task' || !fn.description?.includes('# Available Agents')) return tool;
       const start = fn.description.indexOf('# Available Agents');
+      if (!enabled) {
+        const updated = {...fn,description:fn.description.split('\n').filter(line=>{
+          const agent = /^- `([^`]+)`/.exec(line)?.[1];
+          return !agent || !Object.hasOwn(roles,agent);
+        }).join('\n')};
+        return tool.function ? {...tool,function:updated} : updated;
+      }
       const names = [];
       for (const line of fn.description.slice(start).split('\n')) {
         const agent = /^- `([^`]+)`/.exec(line)?.[1];
@@ -376,17 +387,6 @@ export default function waterfall(pi) {
   });
   pi.registerTodoBackend({id:'architecture-waterfall',label:'Architecture Waterfall',description:'Show OMP todos beside independent product proof.',replace:(phases,ctx)=>host.todos(ctx,phases)});
 
-  pi.registerCommand('aw-enable',{description:'Enable Waterfall for this trusted checkout without granting worker access',
-    async handler(_args,ctx) {
-      if (!isMain(ctx) || !ctx.hasUI || !ctx.isProjectTrusted()) return;
-      if (host.enabled(ctx)) return ctx.ui.notify('Waterfall is already enabled here.','info');
-      const root = currentDirectory(ctx);
-      if (!await ctx.ui.confirm('Enable Architecture Waterfall?',`Use project-local recall and tracking for ${JSON.stringify(root)}? No builder or tester grant.`)) return;
-      if (currentDirectory(ctx) !== root || registered(root)) throw Error('Project selection changed');
-      saveProject(home,root,{});
-      await enableTools(ctx);
-      ctx.ui.notify('Waterfall enabled for this checkout.','info');
-    }});
 
   function command(name,description,handler) {
     pi.registerCommand(name,{description,async handler(args,ctx) {

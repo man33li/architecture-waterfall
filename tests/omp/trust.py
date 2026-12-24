@@ -33,6 +33,7 @@ def run():
         decision=decisions.pop(0)
         return {'data':{'level':decision}} if decision else {'cancelled':True}
     with Host(team,answer,configured=True) as h:
+        del h.env['AW_MODE']
         expected=h.tmp/'new'
         expected.mkdir()
         (expected/'app.py').write_text('print(42)')
@@ -51,8 +52,18 @@ def run():
                 team.prompt(rpc,'Check failed enrollment',text('Checked.'))
                 assert 'aw_work' not in {t['function']['name'] for t in h.requests[-1]['tools']}
             finally:os.close(fd)
-            rpc.prompt('/aw-trust')
+            rpc.prompt('/aw-enable')
             assert any(c['id']=='python-app' for c in json.loads(team.tool(rpc,'aw_work',dict(op='scope')))['commands'])
+        h.env['AW_MODE']='ordinary'
+        with h.rpc(root=expected) as rpc:
+            team.prompt(rpc,'Office work',text('Ready.'))
+            assert not any(t['function']['name'].startswith('aw_') for t in h.requests[-1]['tools'])
+            team.tool(rpc,'write',dict(path='report.txt',content='ready'))
+            assert (expected/'report.txt').read_text()=='ready'
+        del h.env['AW_MODE']
+        with h.rpc(root=expected) as rpc:
+            assert any(c['id']=='python-app' for c in json.loads(team.tool(rpc,'aw_work',dict(op='scope')))['commands'])
+        h.env['AW_MODE']='project'
         expected=h.root
         (h.root/'src').mkdir()
         (h.root/'src/demo.py').write_text('print("broken")\n')
@@ -87,6 +98,7 @@ def run():
             assert 'does not allow' in team.tool(rpc,'task',dict(context='Observe',tasks=[dict(task,agent='aw-tester')]),error=True)
             team.tool(rpc,'aw_scope',lane('src/demo.py'),error=True)
             choose('development')
+        del h.env['AW_MODE']
         with h.rpc() as rpc:
             assert any(c['id']=='python-build' for c in scope()['commands'])
             for f in ['src/secret.py','src/test_demo.py','../other.py']:
@@ -100,6 +112,9 @@ def run():
             assert not scope()['commands']
             team.tool(rpc,'aw_scope',lane('src/demo.py'),error=True)
         assert not (h.root/'blocked').exists()
+        with h.rpc() as rpc:
+            team.tool(rpc,'write',dict(path='blocked',content='no'),error=True)
+            assert not (h.root/'blocked').exists()
         grant(h,dict(builders=dict(read=[],write=['src/demo.py'],create=[],protect=['src/other.py'])))
         with h.rpc() as rpc:
             choose('development')

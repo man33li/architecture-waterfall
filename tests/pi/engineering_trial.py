@@ -10,7 +10,7 @@ from trust_trial import choose
 class Team(Fixture):
     def select(self,event):
         assert self.automatic and 'Waterfall project authorization' in event['title']
-        return {'value':next(s for s in event['options'] if s.startswith('Trusted Development'))}
+        return {'value':next(s for s in event['options'] if 'Trusted Development' in s)}
     def answer(self,request):
         tools={t['function']['name'] for t in request['tools']}
         if 'aw_plan' in tools:return super().answer(request)

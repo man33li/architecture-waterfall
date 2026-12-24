@@ -60,7 +60,7 @@ if (mode === '--trust-parent') {
   if (roots.length !== 1) throw Error(usage);
   const parent = fs.realpathSync(roots[0]);
   trustParent(fs.realpathSync(destination),parent);
-  console.log(`Enabled automatic Waterfall activation for owned projects directly under ${parent}`);
+  console.log(`Allowed registration on explicit AW_MODE=project launches directly under ${parent}`);
 } else if (mode === '--project' || mode === '--remove') {
   if (roots.length > (mode === '--project' ? 2 : 1)) throw Error(usage);
   const dir = fs.realpathSync(destination), root = fs.realpathSync(roots[0]);

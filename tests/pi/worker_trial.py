@@ -299,7 +299,7 @@ def configure(root, port):
     for directory in (agent / 'extensions', agent / 'agents', agent / 'sessions', agent / 'npm/node_modules',
                       repo / 'src', lanes, root / 'runs', root / 'state', root / 'tmp'):
         directory.mkdir(mode=0o700, parents=True)
-    env = dict(PATH='/usr/bin:/bin', LC_ALL='C.UTF-8', HOME=str(home), TMPDIR=str(root / 'tmp'),
+    env = dict(PATH='/usr/bin:/bin', LC_ALL='C.UTF-8', HOME=str(home), TMPDIR=str(root / 'tmp'), AW_MODE='project',
                XDG_STATE_HOME=str(root / 'state'), PI_CODING_AGENT_DIR=str(agent), PI_OFFLINE='1',
                PI_WORKFLOW_LANES=str(lanes), PI_SUBAGENTS_TEMP_ROOT=str(root / 'runs'))
     source = (['--upgrade', os.environ['AW_DESIGN_BASE']] if 'AW_DESIGN_BASE' in os.environ

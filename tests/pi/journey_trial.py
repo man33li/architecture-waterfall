@@ -173,7 +173,7 @@ def configure(root, server, *, efficiency_base=None):
     agent = home / '.pi/agent'
     (agent / 'extensions').mkdir(parents=True)
     project.mkdir()
-    env = dict(HOME=str(home), PATH=os.environ['PATH'], LANG='C.UTF-8', TERM='xterm-256color',
+    env = dict(HOME=str(home), PATH=os.environ['PATH'], LANG='C.UTF-8', TERM='xterm-256color', AW_MODE='project',
                TMPDIR=str(root), XDG_STATE_HOME=str(root / 'state'), PI_CODING_AGENT_DIR=str(agent),
                PI_WORKFLOW_LANES=str(root / 'lanes'), PI_OFFLINE='1', JITI_FS_CACHE='false')
     binary = Path(os.environ['AW_BINARY']).resolve(strict=True)

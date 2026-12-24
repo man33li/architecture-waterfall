@@ -6,7 +6,7 @@ import os from 'node:os';
 import {discover,eligible,inputsFor} from '../scripts/workbench/discovery.mjs';
 import {baseline,trustFor,saveTrust,workspaceBuilders,rightsFor} from '../scripts/workbench/policy.mjs';
 import {workspace} from '../scripts/workbench/index.mjs';
-import {restriction,registerTrust} from '../scripts/workbench/trust.mjs';
+import {projectMode,restriction,registerTrust,workspaceGuard} from '../scripts/workbench/trust.mjs';
 
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'workspace-test-'));
 process.env.XDG_STATE_HOME=path.join(dir,'private');
@@ -51,6 +51,35 @@ test('one decision, no implicit authority or stale/replaced-directory reuse',()=
   assert(!rightsFor(root,'pi','main'));
 });
 
+test('ordinary launches preserve host tools and cannot undo a restriction or select a replaced project',()=>{
+  const previous=process.env.AW_MODE;
+  try {
+    for (const host of ['pi','omp']) {
+      delete process.env.AW_MODE;
+      const root=create('mode-'+host,{'app.py':'print(1)'});
+      const ctx={cwd:dir,isProjectTrusted:()=>true};
+      assert.equal(projectMode(dir,host,false),false);
+      assert.equal(workspaceGuard(ctx,host,{toolName:'write'},false),undefined);
+      ctx.cwd=root;
+      assert.equal(projectMode(root,host,false),false);
+      assert.equal(projectMode(root,host,true),true);
+      decide(root,host,'read');
+      assert.equal(projectMode(root,host,false),true);
+      process.env.AW_MODE='ordinary';
+      assert.equal(projectMode(root,host,true),false);
+      assert.equal(workspaceGuard(ctx,host,{toolName:'write'},false).block,true);
+      decide(root,host,'development');
+      fs.renameSync(root,root+'-old');fs.mkdirSync(root);
+      process.env.AW_MODE='project';
+      assert.equal(projectMode(root,host,true),false);
+      assert.equal(workspaceBuilders(root,host),undefined);
+    }
+  } finally {
+    if (previous===undefined) delete process.env.AW_MODE;
+    else process.env.AW_MODE=previous;
+  }
+});
+
 test('failed enrollment leaves no new authority, even when a previous decision exists',()=>{
   const root=create('registration',{'app.py':'print(1)'});
   const fail=()=>{throw Error('Registration changed');};
@@ -77,9 +106,9 @@ test('a stale or plan-only dialog cannot authorize development',async()=>{
   registerTrust({registerCommand:(_,c)=>{command=c;}},{host:'pi',enabled:()=>true,prior:()=>({}),held:()=>held});
   const ctx={cwd:root,hasUI:true,hasPendingMessages:()=>false,sessionManager:{getSessionId:()=>1},
     ui:{notify:s=>{notice=s;},select:(_,choices)=>{
-      assert.equal(choices.some(c=>c.startsWith('Trusted Development')), !held);
+      assert.equal(choices.some(c=>c.includes('Trusted Development')), !held);
       if (!held) decide(root,'pi','revoked');
-      return 'Trusted Development — remember for this project';
+      return 'Waterfall + Trusted Development — remember for this project';
     }}};
   await command.handler('',ctx);
   assert.equal(trustFor(root,'pi'),undefined);

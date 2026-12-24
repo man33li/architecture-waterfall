@@ -54,11 +54,17 @@ function validate(policy) {
     }
   }
 }
+function stateDirectory() {
+  const state=path.isAbsolute(process.env.XDG_STATE_HOME ?? '') ? process.env.XDG_STATE_HOME : path.join(os.homedir(),'.local/state');
+  return path.join(state,'architecture-waterfall','engineering');
+}
+function separate(root,dir) {
+  return !dir.startsWith(root+'/') && dir!==root && root!=='/' && root!=='/usr' && !root.startsWith('/usr/');
+}
 function location(root,host,create=false) {
   ensure(['omp','pi'].includes(host) && fs.realpathSync(root)===root);
-  const state=path.isAbsolute(process.env.XDG_STATE_HOME ?? '') ? process.env.XDG_STATE_HOME : path.join(os.homedir(),'.local/state');
-  const dir=path.join(state,'architecture-waterfall','engineering');
-  ensure(!dir.startsWith(root+'/') && dir!==root && root!=='/' && ![root,dir].some(p=>p==='/usr' || p.startsWith('/usr/')));
+  const dir=stateDirectory();
+  ensure(separate(root,dir) && dir!=='/usr' && !dir.startsWith('/usr/'));
   if (create) fs.mkdirSync(dir,{recursive:true,mode:0o700});
   const st=fs.lstatSync(dir);
   ensure(st.isDirectory() && fs.realpathSync(dir)===dir && st.uid===process.getuid() && !(st.mode&0o077));
@@ -81,6 +87,7 @@ function stored(root,host,suffix='') {
 }
 
 export function trustFor(root,host) {
+  if (!separate(root,stateDirectory())) return;
   const record=stored(root,host,'.trust');
   if (record===undefined) return;
   if (!record || record.root!==root || record.identity!==identity(root) || record.version!==1 ||

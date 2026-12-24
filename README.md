@@ -18,7 +18,7 @@ cd architecture-waterfall
 sh install.sh "$HOME/.agents/skills"
 ```
 
-This copies files, not an auto-start extension. If you already use native Waterfall, skip this step. For automatic startup, go straight to [OMP](docs/agent-install.md#omp) or [Pi](docs/agent-install.md#pi).
+This copies files, not an auto-start extension. If you already use native Waterfall, skip this step. For native project selection, see [OMP](docs/agent-install.md#omp) or [Pi](docs/agent-install.md#pi).
 
 From your project, ask:
 
@@ -28,9 +28,8 @@ A passing serializer test doesn't finish that request. The agent still needs to 
 
 ## What's new
 
-- **One project decision on OMP and Pi.** Run `/aw-trust` and explicitly choose Trusted Development for routine engineering, Read-only for exploration, or a restricted Custom mode. [Scope and revocation](docs/usage.md#control-delegated-work).
-
-- **Automatic OMP startup.** Load once from your profile, resume existing sessions, and optionally activate new projects under an explicitly trusted directory. Project registration grants no worker permissions.
+- **Ordinary by default.** Start `omp` or `pi` normally for documents, schoolwork or desktop help. No Waterfall setup. Inside an enabled project use `AW_MODE=ordinary omp` or `AW_MODE=ordinary pi` for a one-off session with your other extensions.
+- **One project decision.** In the checkout run `/aw-enable` and choose **Waterfall + Trusted Development**, Read-only or Custom. The same host remembers the choice for that checkout; no second trust command. [Startup, upgrade and revocation](docs/usage.md#starting-the-workflow)
 - **Code Mode on Pi and OMP.** One `aw_inspect` request can combine source-checked notes, worker changes, remaining checks and open plans. Filter results before sending them to the model. Keep decisions and verification in direct host calls.
 - **[Adaptive swarms](docs/usage.md#adaptive-swarms).** Main shares one session budget across subsystem and verification branches. Leads propose scoped work; only main dispatches it. Small fixes stay inline.
 - **Portable inspection.** A project-bound MCP server exposes the same views to other clients. An optional QuickJS sandbox supports clients without programmatic tool calls. Harness² can export a candidate without connecting to your project state.

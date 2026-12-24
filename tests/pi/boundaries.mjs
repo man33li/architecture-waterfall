@@ -20,6 +20,7 @@ try {
   execFileSync(process.execPath,[stage,...source,process.env.AW_BINARY,runtime]);
   Object.assign(process.env,{HOME:tmp,PI_CODING_AGENT_DIR:tmp+'/agent',PI_WORKFLOW_LANES:tmp+'/lanes',XDG_STATE_HOME:tmp+'/state',JITI_FS_CACHE:'false',PI_OFFLINE:'1'});
   process.env.PI_SUBAGENTS_TEMP_ROOT=tmp+'/runs';
+  process.env.AW_MODE='project';
   const {loadExtensions} = await sdk('extensions/loader');
   const {SessionManager} = await sdk('session-manager');
   const {ExtensionRunner} = await sdk('extensions/runner');

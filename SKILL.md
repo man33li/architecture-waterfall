@@ -1,9 +1,11 @@
 ---
 name: architecture-waterfall
-description: Plan, build and verify software with one orchestrator. Use for data-oriented design, scoped parallel builders, project memory, linting and evidence-based review of integrated deliverables.
+description: Plan, build and verify a software project when the user explicitly selects Architecture Waterfall. Not a default for everyday assistance or incidental code questions.
 ---
 
 # Architecture Waterfall
+
+Use this workflow only for an explicitly selected project or a resumed Waterfall conversation. Ordinary assistance stays ordinary, including desktop fixes, documents and schoolwork inside a checkout. Do not infer selection from a folder, Git, available tools or the wording of a task. Without selection, use the normal assistant without project tracking, recall, routing or setup questions. A native project launch or an explicit portable skill invocation selects the workflow, not additional permissions.
 
 Main is the orchestrator. Own the developer's outcome through the usable deliverable. **Make it work efficiently → make it right → optimize further where measurements justify it.** These are priorities within Plan → Build → Verify, not extra stages or approvals. Preserve correctness and safety from the first working path. A local fix can traverse the loop in one turn. Resume at the first unsatisfied condition.
 
@@ -73,7 +75,7 @@ When `aw_work` is available, specialize by responsibility, not exclusive ownersh
 
 ### Delegate within standing authority
 
-**Decision: one workspace authorization.** Authorize routine engineering at the project boundary, not per worker, tool or iteration. On supported hosts `/aw-trust` is the developer control. Recommend Trusted Development for a trusted checkout; never select it yourself. Use read-only for exploration or custom restrictions where requested. Main owns discovery, assignments, isolation, resource limits, recovery and integration. Keep product agreement separate from authority. Existing restrictions win. Ask only for a material product decision or an action outside the authorized workspace, including credentials, host changes, publication, destructive operations and unapproved costs. Revisit this model only for demonstrated harm, friction or changed host capabilities.
+**Decision: one workspace authorization.** Authorize routine engineering at the project boundary, not per worker, tool or iteration. On native OMP and Pi, `/aw-enable` combines project selection with the developer's access choice. Reuse it; `/aw-trust` is for changes or revocation. On portable hosts use existing host approvals; never require native commands. Recommend Trusted Development for a trusted checkout; never select it yourself. Use read-only for exploration or custom restrictions where requested. Main owns discovery, assignments, isolation, resource limits, recovery and integration. Keep product agreement separate from authority. Existing restrictions win. Ask only for a material product decision or an action outside the authorized workspace, including credentials, host changes, publication, destructive operations and unapproved costs. Revisit this model only for demonstrated harm, friction or changed host capabilities.
 
 Never turn plan review into a permissions checklist. If no workspace decision exists, preserve explicit standing access and honor an explicit request for a limited edit-only grant. Never prompt again after a refusal or add planning just to obtain a grant. Planning alone grants nothing.
 

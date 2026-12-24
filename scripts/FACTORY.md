@@ -2,6 +2,8 @@
 
 ## What the developer does
 
+For everyday assistance, start the host normally. In a project, use `/aw-enable` and choose access once per checkout and host. A saved choice or resumed project conversation restores Waterfall. `AW_MODE=ordinary omp` and `AW_MODE=ordinary pi` keep the rest of the host available for a one-off task. Portable clients select the skill explicitly and use their own permissions.
+
 Ask for the outcome in one request. The orchestrator uses the plan it already needs on a substantial job. There is no requirement to name tasks, write three documents, run `aw`, maintain locks, approve milestones or turn on a dashboard. Small work stays inline. No extra inference service reads your conversations.
 
 With the **OMP or Pi adapter**, the orchestrator uses `aw_plan` instead of writing a separate prose plan. For ambiguous product decisions you can answer questions and correct the proposed result in the host. The following are derived from the same state:
@@ -66,7 +68,7 @@ This is cooperative concurrency control, **not OS-wide locking**. Unmanaged shel
 
 ## Engineering access
 
-Use `/aw-trust` for ordinary projects. Trusted Development permits isolated recipes for main, builders, reviewers and assigned testers. Other workers can use navigation and shared findings, not build commands. Use `aw_work scope` to inspect current inputs and commands. Automatic private lanes can omit command lists and infer local JS/TS and C imports from write targets. Include extra test inputs where needed. Use `line` to page large scopes and `path` to narrow a check. A snapshot is limited to 256 files and 16 MiB. A partial snapshot is not a full-project check.
+Use `/aw-trust` to change or revoke the saved decision. Trusted Development permits isolated recipes for main, builders, reviewers and assigned testers. Other workers can use navigation and shared findings, not build commands. Use `aw_work scope` to inspect current inputs and commands. Automatic private lanes can omit command lists and infer local JS/TS and C imports from write targets. Include extra test inputs where needed. Use `line` to page large scopes and `path` to narrow a check. A snapshot is limited to 256 files and 16 MiB. A partial snapshot is not a full-project check.
 
 Discovery looks for conventional source trees, manifests and system tools, not arbitrary user installations. Project code, including package scripts, runs only in the isolated workbench when using those recipes. Offline dependencies must be available inside the disposable environment. No network download, user cache, host home or fallback to host execution. A missing SDK, sandbox or dependency leaves that check open. A successful exit alone is not evidence that a test ran.
 
@@ -119,7 +121,7 @@ Use [the staged extension](https://github.com/man33li/architecture-waterfall/blo
 
 ### Operator setup
 
-`node scripts/omp/stage.mjs --trust-parent "$AW_PACKAGE" "$HOME/Projects"` enables automatic registration on first main-session use of a non-hidden, direct child of that canonical directory. Both directories must be user-owned, with no group or other write access. This is an explicit trust decision for current and future projects there, not a repository safety check. Do not include untrusted downloads. The package stores filesystem identities privately; an outside symlink target, nested directory, explicitly excluded path or replacement at a pinned path does not auto-activate. Use exact registration for exceptions. No automatic registration authorizes builders or tester drivers. `--remove` leaves an exclusion to prevent automatic re-enrollment. Use `/aw-enable` to intentionally enable that checkout again.
+`node scripts/omp/stage.mjs --trust-parent "$AW_PACKAGE" "$HOME/Projects"` allows registration on an explicit `AW_MODE=project omp` launch in an eligible direct child. It no longer activates ordinary launches. Both directories must be user-owned and not group- or other-writable. Hidden children, nested folders, outside symlink targets, exclusions and replaced checkouts do not qualify. This grants no builder or tester rights. Reconcile exclusions and replacements with the operator before registering again.
 
 To add a checkout or replace its policy, from the source directory run `node scripts/omp/stage.mjs --project "$AW_PACKAGE" "$PROJECT"` (no worker grants) or append the absolute path to an owner-only 0600 JSON policy outside the checkout. Use `--remove "$AW_PACKAGE" "$PROJECT"` instead to unregister. Reopen the session after a registration change. A policy names the exact canonical `root` and optional `builders` and `tester` sections. Use file paths or directory prefixes ending in `/` for standing grants; assignments themselves use exact paths. Keep credentials, private data and acceptance oracles out of writable scopes.
 
@@ -178,12 +180,14 @@ The transport uses the real standalone `omp`, disposable homes and a loopback mo
 
 ## Pi staging and verification
 
-For the **project approval update** to a compatible Pi 1.11.0 efficiency, Code Mode, 641e8c81f8 routing, 6b9d4720ad native or c5feed0b02 swarm release, resolve the current loader's release directory as `ACTIVE_RELEASE`. From this source checkout, set `DEST` to a fresh private sibling path outside discovery. Use the existing profile, not a second workflow. Build, stage and exercise against disposable state:
+For the **project startup update** to a compatible Pi 1.11.0 efficiency, Code Mode, 641e8c81f8 routing, 6b9d4720ad native, c5feed0b02 swarm, abb6f5f085 engineering or 92b05b7ddb trust release, resolve the current loader's release directory as `ACTIVE_RELEASE`. From this source checkout, set `DEST` to a fresh private sibling path outside discovery. Use the existing profile, not a second workflow. Build, stage and exercise against disposable state:
 
 ```sh
 cargo build --locked --release --manifest-path scripts/Cargo.toml
 export AW_BINARY="$PWD/scripts/target/release/aw" AW_EFFICIENCY_BASE="$ACTIVE_RELEASE"
 node scripts/pi/stage.mjs --codemode "$ACTIVE_RELEASE" "$AW_BINARY" "$DEST"
+python3 -B tests/pi/activation_trial.py
+python3 -B tests/pi/trust_trial.py
 python3 -B tests/pi/codemode_trial.py
 python3 -B tests/pi/routing_trial.py
 python3 -B tests/pi/swarm_trial.py

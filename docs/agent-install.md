@@ -67,9 +67,9 @@ node scripts/omp/stage.mjs "$AW_BINARY" "$AW_PACKAGE" "$PROJECT"
 
 For a ZIP without Git metadata, set `AW_PACKAGE` to a fresh absolute directory under the same parent, for example `"$HOME/.local/share/architecture-waterfall/omp-v1"`. Staging creates the final directory and refuses an existing one. Additional exact project roots can follow `"$PROJECT"`. The package must be outside **all** enrolled roots.
 
-Run `/aw-status`. An **Idle** widget is expected before you have a tracked plan. Ask the agent to inspect the open plans without creating one. If you see “Cannot find module”, check that staging succeeded and `"$AW_PACKAGE/index.js"` exists. Don't point OMP at the unstaged source folder.
+Start with ordinary assistance. Use `/aw-enable` in the target project and select access; then `/aw-status` shows **Idle** before you have a tracked plan. Ask the agent to inspect open plans without creating one. If you see “Cannot find module”, check that staging succeeded and `"$AW_PACKAGE/index.js"` exists. Don't point OMP at the unstaged source folder.
 
-### Enable automatic startup
+### Load the extension without forcing project mode
 
 1. Exit the trial. Back up the active profile's `config.yml` outside discovery. Print the exact path with `printf '%s\n' "$AW_PACKAGE"`.
 2. Add that **package directory** to the existing `extensions` list in `~/.omp/agent/config.yml`. Use the actual printed path, not the literal variable. Keep unrelated entries. A named profile uses `~/.omp/profiles/<name>/agent/config.yml`.
@@ -79,14 +79,14 @@ extensions:
   - /absolute/path/to/your/staged/omp-package
 ```
 
-3. Merge the [Waterfall preset](../scripts/omp/preset.json) into the same profile: add the `architecture-waterfall` entry under `modelPresets` and set `modelPreset: architecture-waterfall` for new sessions. JSON values are valid YAML. Keep existing presets, fallback chains and unrelated settings. Do not overwrite a customized preset when upgrading. The trial overlay `defaults.yml` also sets task isolation and the parent effort cap; **omit that overlay for ordinary use** so profile edits take effect.
-4. From the registered project root, run `omp`, then `/aw-status`. Use `/modelpreset switch architecture-waterfall` in older sessions that have another preset. If a project config replaces the extension list, reconcile that list. `omp --no-extensions` skips automatic loading for one launch; explicit `-e` paths still load. Native model settings are independent of extension loading.
+3. Keep your normal models and presets. Merge only the `aw_` role entries from the [Waterfall preset](../scripts/omp/preset.json) into `modelRoles` for project work. Optionally add the named preset under `modelPresets` and select it with `omp --preset architecture-waterfall` for project launches. JSON values are valid YAML. Preserve customized roles and fallback chains when upgrading. The trial overlay `defaults.yml` also sets task isolation and the parent effort cap; **omit that overlay for ordinary use**.
+4. From the selected project root, run `omp`, then `/aw-status`. Use `/modelpreset switch architecture-waterfall` in older sessions that have another preset. If a project config replaces the extension list, reconcile that list. `AW_MODE=ordinary omp` skips Waterfall for one launch, keeping other extensions. Native model settings are independent of extension loading.
 
 **Use only one release.** After configuring startup, remove any earlier `-e` from your launch command or alias. Two different releases can both try to reserve the same edit. If you see a reservation conflict, first check live workers. Never delete a live claim. Once work has stopped, reopen with `omp --resume` and no extra extension path.
 
 **Loading is not trust.** For another trusted project, run `/aw-enable` there once. To enroll a specific path non-interactively, see [operator setup](../scripts/FACTORY.md#operator-setup). Registering an existing project without a policy replaces its grants, so do not repeat registration as a startup step.
 
-Only if **all current and future direct project folders** under a parent are trusted, allow automatic enrollment:
+Optionally allow `AW_MODE=project omp` to register an eligible direct child of a trusted parent. Normal launches no longer register or activate children automatically:
 
 ```sh
 node "$SOURCE/scripts/omp/stage.mjs" --trust-parent "$AW_PACKAGE" "$HOME/Projects"
@@ -98,20 +98,22 @@ The parent and eligible children must be user-owned with no group or other write
 
 **Upgrade or roll back:** with policy changes paused, run `node scripts/omp/stage.mjs --upgrade "$OLD_PACKAGE" "$AW_BINARY" "$NEW_PACKAGE"` from the new checkout. This copies registrations, exclusions and standing grants into a fresh package without reauthorizing replaced directories. Verify the `projects/` directories still match immediately before switching. Keep profile settings and replace only the old extension entry. Never load both. If rolling back, reconcile current grants and revocations first; an old snapshot may predate a revocation.
 
-For routine work use `/aw-trust` instead of configuring worker grants. On a new trusted OMP checkout the same affirmative choice enables Waterfall. `/aw-enable` remains registration only. A prior exclusion or changed checkout identity needs separate operator reconciliation.
+On both hosts `/aw-enable` offers **Waterfall + Trusted Development** and narrower choices in one dialog. The developer selects access, not the installing agent. `/aw-trust` remains available for inspection, changes and revocation. A prior OMP exclusion or changed checkout identity needs separate operator reconciliation.
 
 ## Pi
 
 **Stock Pi:** use the [portable skill](manual-install.md) and invoke `/skill:architecture-waterfall`. The native overlay is not a self-contained Pi package. A stock install cannot be converted by pointing `pi -e` at `scripts/pi/`.
 
-**Existing native Waterfall:** resolve the existing loader's target to identify the active release. This migration adds [workspace authorization](usage.md#control-delegated-work) to a compatible **Pi 1.11.0 efficiency, Code Mode, 641e8c81f8 routing, 6b9d4720ad native, c5feed0b02 swarm or abb6f5f085 engineering release** with its managed install, `pi-subagents` 0.91.0 and profiles. Keep the existing workflow lane registry and custom loader logic; change only the import path. For earlier bases see [Pi staging and verification](../scripts/FACTORY.md#pi-staging-and-verification). Do not bypass compatibility checks.
+**Existing native Waterfall:** resolve the existing loader's target to identify the active release. This migration adds [intentional project startup](usage.md#starting-the-workflow) to a compatible **Pi 1.11.0 efficiency, Code Mode, 641e8c81f8 routing, 6b9d4720ad native, c5feed0b02 swarm, abb6f5f085 engineering or 92b05b7ddb trust release** with its managed install, `pi-subagents` 0.91.0 and profiles. Keep the existing workflow lane registry and custom loader logic; change only the import path. For earlier bases see [Pi staging and verification](../scripts/FACTORY.md#pi-staging-and-verification). Do not bypass compatibility checks.
 
 ```sh
 cd "$SOURCE"
 ACTIVE_RELEASE=/absolute/path/to/your/active/efficiency-release
-DEST="$(dirname "$ACTIVE_RELEASE")/waterfall-codemode-v1"
+DEST="$(dirname "$ACTIVE_RELEASE")/waterfall-projects-v1"
 export AW_BINARY AW_EFFICIENCY_BASE="$ACTIVE_RELEASE"
 node scripts/pi/stage.mjs --codemode "$ACTIVE_RELEASE" "$AW_BINARY" "$DEST"
+python3 -B tests/pi/activation_trial.py
+python3 -B tests/pi/trust_trial.py
 python3 -B tests/pi/codemode_trial.py
 python3 -B tests/pi/routing_trial.py
 python3 -B tests/pi/swarm_trial.py
@@ -127,7 +129,7 @@ For the [engineering workbench](../scripts/FACTORY.md#engineering-access), rebui
 1. Back up the existing loader and settings outside discovery. Keep the old release. Wait for incompatible workers to finish; don't delete reservations.
 2. Switch the **single** existing loader atomically to the new `extension.mjs`. For a loader that re-exports a default function, its content is `export { default } from "/absolute/path/to/new-release/extension.mjs";`. Preserve any other required host setup.
 3. Try `pi --tools +codemode --resume` in your trusted project. For automatic Code Mode, merge `+codemode` into `defaultTools` in the active Pi agent settings, normally `~/.pi/agent/settings.json`. If unset, the fragment is `{"defaultTools":["+codemode"]}`. Preserve existing tools and trust choices. Keep direct tools available; don't use Code Mode only.
-4. In a new process check `/workflow-status`, `/aw-status` and a filtered [Code Mode read](../scripts/USAGE.md#code-mode-and-inspection). Resume with `pi --resume` and confirm the selected goal. `pi --no-extensions` opts out of discovered extensions. Restore both backups if startup or permissions regress.
+4. Check an ordinary chat first. In the checkout, use `/aw-enable` unless already selected. Check `/workflow-status`, `/aw-status` and a filtered [Code Mode read](../scripts/USAGE.md#code-mode-and-inspection). Resume with `pi --resume` and confirm the selected goal. `AW_MODE=ordinary pi` skips Waterfall alone. Restore both backups if startup or permissions regress.
 
 ## Optional MCP bridge
 

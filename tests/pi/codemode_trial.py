@@ -121,6 +121,7 @@ def run(root, server):
             claim = swarm(op='acquire', run=identity, worker=worker, read=['greet.sh'], write=[])
             owners.append(dict(run=identity, worker=worker, token=claim['token']))
         (project / 'greet.sh').write_text(SOURCE + '# upstream change during shutdown\n')
+        del env['AW_MODE']
         session([*args, '--continue'], project, env, server, continued)
         assert (project / 'greet').read_bytes() == (project / 'greet.sh').read_bytes()
     finally:

@@ -33,7 +33,8 @@ def waterfall_edits(substrate: str, base: dict[str, str]) -> dict[str, str]:
 
     previous = base.get(guidance, "")
     note = (
-        f"For software tasks, {trigger} as portable guidance. Task instructions and "
+        f"This benchmark candidate selects Architecture Waterfall for its software project tasks; {trigger} "
+        "as portable guidance for those tasks only. Use ordinary assistance otherwise. Task instructions and "
         "guardrails take precedence. Use only the tools and files allowed for this task. "
         "If Code Mode is available, prefer it to batch related reads and filter results; "
         "otherwise use ordinary task tools. Do not install or invoke Waterfall helpers, "

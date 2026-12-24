@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Manual installation](manual-install.md) · [Agent and harness setup](agent-install.md)
 
-Start in the project root. With a native integration active, ask for the outcome in ordinary language. With a portable skill, invoke it first. You do not need to write a specification, name workers or run the tracker yourself.
+Start `omp` or `pi` normally for everyday help. Editing a spreadsheet, troubleshooting the desktop or working on homework needs no project or Waterfall setup. For project delivery, select the workflow below, then ask for the outcome in ordinary language.
 
 ## First task
 
@@ -24,14 +24,20 @@ The final answer should tell you **what you can run**, where to find it, which c
 
 | Installation | What to do |
 | --- | --- |
-| Native OMP or Pi | Start normally in a trusted project. `/aw-status` shows the current goal or Idle. |
+| Native OMP or Pi | In the trusted checkout, run `/aw-enable` and choose **Waterfall + Trusted Development**, Read-only or Custom. `/aw-status` shows the current goal or Idle. |
 | Portable OMP | Ask it to read `skill://architecture-waterfall` and apply it to your request. |
 | Portable Pi | `/skill:architecture-waterfall` followed by the task |
 | Codex | Mention `$architecture-waterfall` in your request. |
 | Claude Code | `/architecture-waterfall` followed by the task |
-| Prime Agent or another host | Load the skill using the [host setup guide](agent-install.md), or give it the path to `SKILL.md`. |
+| Prime Agent, OpenCode or another host | Explicitly select Architecture Waterfall for the project and load the skill using the [host setup guide](agent-install.md), or give it the path to `SKILL.md`. |
 
 A portable skill gives instructions. It does not install slash commands for tracking, approve workers or collect results automatically. MCP adds inspection only.
+
+**Returning to work:** A saved access choice applies to that checkout on that host. A fresh conversation there starts Waterfall but does not select another conversation's goal. Resuming a tracked conversation restores its goal. The host's own trust and tool restrictions still apply.
+
+**One ordinary launch:** Use `AW_MODE=ordinary omp` or `AW_MODE=ordinary pi` even inside a selected project. This skips the workflow, not your other extensions or existing restrictions. Start a fresh chat to avoid bringing along earlier conversation history. The next normal launch uses the saved choice again. Don't export `AW_MODE` globally.
+
+**Upgrading:** Existing explicit workspace choices remain in effect. Installation, a parent rule, an old registration or a worker grant alone no longer starts Waterfall. Use `/aw-enable` to select a project. For one project launch using only existing permissions, use `AW_MODE=project pi` or `AW_MODE=project omp` (OMP requires a registered checkout or eligible parent). Neither launch override grants access. An excluded or replaced OMP checkout needs operator reconciliation. Do not re-register it over an existing policy.
 
 ## Choose how much planning you need
 
@@ -154,7 +160,7 @@ The native `aw_work` tool gives builders ranged reads, literal search and unique
 
 ## Control delegated work
 
-Run **`/aw-trust` once per checkout on each native host**. Confirm the project path. Cancel keeps current access. `/aw-trust status` shows the decision; use `/aw-trust` again to change it or revoke workspace access. A replacement checkout does not inherit development authority. Registration, opening a project, planning and ordinary agreement grant nothing.
+Confirm the project path and access together in **`/aw-enable`**. Cancel keeps current access. No second command is required. `/aw-trust status` shows the decision; use `/aw-trust` to change it or revoke workspace access. A replacement checkout does not inherit development authority. Registration, opening a folder, planning and ordinary agreement grant nothing.
 
 - **Read-only:** explore, share findings and plan. No builders or execution.
 - **Trusted Development:** recommended for a project whose code you trust. Main chooses the workers, reserves inputs, reviews private proposals, integrates them and arranges independent checks. The workbench discovers eligible source, tools and offline recipes, including project scripts. No per-worker permissions or manifests.

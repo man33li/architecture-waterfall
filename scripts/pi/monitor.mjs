@@ -12,8 +12,8 @@ import { reference } from '../memory.mjs';
 import { bindTester } from './witness.mjs';
 import { askRound, handoff, interaction, pending, present, productBrief } from './dialogue.mjs';
 import { additionalScope, finishOffer, grantGuidance, offer, reviewOffer } from './grants.mjs';
-import { explicitPolicy, pausedFor, policyFor, project, proposal, replacePolicy, setPaused } from '../builder/project-policy.mjs';
-import { registerTrust,restriction,summary as trustSummary } from './workbench/trust.mjs';
+import { pausedFor, policyFor, project, proposal, replacePolicy, setPaused } from '../builder/project-policy.mjs';
+import { summary as trustSummary } from './workbench/trust.mjs';
 import { trustFor } from './workbench/policy.mjs';
 import { registerWorkbench } from './workbench/pi.mjs';
 
@@ -111,22 +111,7 @@ export function registerFactory(pi,buildersAvailable) {
   pi.on('session_start', start);
   pi.on('session_tree', start);
   const main = process.env.PI_SUBAGENT_CHILD !== '1';
-  if (main) {
-    registerWorkbench(pi);
-    registerTrust(pi,{host:'pi',enabled:trusted,held:()=>held,prior:ctx=>{
-      const record=explicitPolicy(root);
-      const restricted=Boolean(record || pausedFor(root) || process.env.PI_WORKFLOW_BUILDER_POLICY ||
-        ctx.sessionManager.getBranch().findLast(e=>e.type==='custom' && e.customType==='lean-workflow.builders.v1')?.data?.enabled===false);
-      return {restricted,builders:record?.status==='approved' ? record : undefined,generation:record?.generation};
-    }});
-    pi.on('tool_call',(event,ctx)=>{
-      if (!trusted(ctx)) return;
-      try {
-        const reason=restriction(trustFor(root,'pi'),event);
-        if (reason) return {block:true,reason};
-      } catch { return {block:true,reason:'Workspace access could not be verified'}; }
-    });
-  }
+  if (main) registerWorkbench(pi);
   const pool = main && registerSwarm(pi,trusted,()=>JSON.stringify([root,run,run ? flow('status').revision : null]));
   function display(ctx,detail) {
     const out = lines(view,workers,detail);
