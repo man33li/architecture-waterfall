@@ -222,16 +222,6 @@ export default function waterfall(pi) {
       await pi.setActiveTools(active.filter(name=>!remove.includes(name)));
     }
   }
-  registerTrust(pi,{host:'omp',enabled:ctx=>isMain(ctx) && ctx.isProjectTrusted() &&
-      (registered(currentDirectory(ctx)) || unenrolled(currentDirectory(ctx))),
-    enroll:enrollProject,activate:async ctx=>{ if (!host.enabled(ctx)) await syncMain(ctx); },
-    held:ctx=>host.held || ctx.sessionModes?.getState().plan.status==='active',
-    prior:ctx=>{
-      const root=currentDirectory(ctx);
-      if (unenrolled(root)) return {enroll:true};
-      const {generation,policy}=builderSnapshot(root);
-      return {generation,builders:policy.builders,restricted:Boolean(policy.builders || policy.buildersPaused || policy.buildersRevoked || !host.builders)};
-    }});
   pi.on('tool_call',(event,ctx)=>{
     if (isMain(ctx)) return workspaceGuard(ctx,'omp',event,Boolean(host.root));
   });
@@ -260,6 +250,16 @@ export default function waterfall(pi) {
   for (const event of ['session_switch','session_tree','session_branch','session_clear']) pi.on(event,(_e,ctx)=>{ if (isMain(ctx)) return syncMain(ctx); });
   pi.on('session_shutdown',(_e,ctx)=>{ clearTurn(); host.root = null; if (ctx.hasUI && isMain(ctx)) ctx.ui.setWidget(key,undefined); });
   pi.on('session_compact',(_e,ctx)=>{ if (host.enabled(ctx)) host.safeRefresh(ctx); });
+  registerTrust(pi,{host:'omp',main:isMain,active:ctx=>host.enabled(ctx),
+    enabled:ctx=>isMain(ctx) && ctx.isProjectTrusted() && (registered(currentDirectory(ctx)) || unenrolled(currentDirectory(ctx))),
+    enroll:enrollProject,activate:async ctx=>{ if (!host.enabled(ctx)) await syncMain(ctx); },
+    held:ctx=>host.held || ctx.sessionModes?.getState().plan.status==='active',
+    prior:ctx=>{
+      const root=currentDirectory(ctx);
+      if (unenrolled(root)) return {enroll:true};
+      const {generation,policy}=builderSnapshot(root);
+      return {generation,builders:policy.builders,restricted:Boolean(policy.builders || policy.buildersPaused || policy.buildersRevoked || !host.builders)};
+    }});
   const routing = router(pi,ctx=>host.enabled(ctx),()=>host.run);
   for (const event of ['session_switch','session_branch','session_clear']) pi.on(event,routing.restore);
   const dispatch = new Map();
@@ -450,7 +450,7 @@ export default function waterfall(pi) {
     const data = host.flow('records').markdown.replace(/[^\P{C}\n]/gu,'');
     return data.length > 8000 ? `${data.slice(0,7800)}\nFull records: aw records ${host.run}` : data;
   });
-  command('aw-widget','Show or hide Waterfall: /aw-widget on|off',(args,ctx)=>{
+  command('aw-widget','Show or hide project progress; access status stays visible: /aw-widget on|off',(args,ctx)=>{
     if (!['on','off'].includes(args)) throw Error('Use /aw-widget on or off');
     hidden = args === 'off';
     if (hidden) ctx.ui.setWidget(key,undefined); else host.safeRefresh(ctx);

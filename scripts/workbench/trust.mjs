@@ -24,7 +24,27 @@ export function summary(trust) {
   return `${modes[trust.mode]}${trust.limited ? ' · existing builder limits' : ''}${trust.manual ? ' · explicit engineering policy' : ''}`;
 }
 
-export function registerTrust(pi,{host,enabled,prior,held,enroll,activate}) {
+const statusKey='architecture-waterfall.access';
+export function registerTrust(pi,{host,enabled,prior,held,enroll,activate,active,main=()=>true}) {
+  function draw(ctx) {
+    if (!ctx.hasUI || !main(ctx)) return;
+    let on=false, access='Unavailable';
+    try {
+      if (ctx.isProjectTrusted()) {
+        on=active(ctx);
+        const trust=trustFor(fs.realpathSync(ctx.cwd),host);
+        access=!trust ? 'Not set' : trust.generation==='replaced' ? 'Checkout changed' :
+          modes[trust.mode]+(trust.limited || trust.manual ? ' (limited)' : '');
+      } else access='Host untrusted';
+    } catch { /* A failed policy read is not an unset decision. */ }
+    ctx.ui.setWidget(statusKey,[`/aw-enable: ${on?'ON':'OFF'}  |  /aw-trust: ${access}`]);
+  }
+  const events=host==='omp' ? ['session_start','session_switch','session_tree','session_branch','session_clear','before_agent_start','session_stop'] :
+    ['session_start','session_tree','before_agent_start','agent_settled'];
+  for (const event of events) pi.on(event,(_event,ctx)=>draw(ctx));
+  pi.on('session_shutdown',(_event,ctx)=>{
+    if (ctx.hasUI && main(ctx)) ctx.ui.setWidget(statusKey,undefined);
+  });
   async function handler(args,ctx) {
       if (!ctx.hasUI) return;
       const notify=(text,level='info')=>ctx.ui.notify(text,level);
@@ -72,6 +92,7 @@ export function registerTrust(pi,{host,enabled,prior,held,enroll,activate}) {
         if (mode!=='revoked') await activate(ctx);
         return notify(`Workspace saved: ${summary(saved)}${previous.restricted?' · existing restrictions retained':''}`);
       } catch(error) { return notify('Waterfall: '+error.message,'warning'); }
+      finally { draw(ctx); }
   }
   pi.registerCommand('aw-enable',{description:'Enable Waterfall and choose access for this checkout',handler});
   pi.registerCommand('aw-trust',{description:'Review, change or revoke workspace access. /aw-trust status shows the current decision.',handler});

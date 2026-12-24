@@ -133,7 +133,7 @@ class TrialServer(HTTPServer):
         raise
 
 
-def interact(master, server, scenario):
+def interact(master, server, scenario, startup):
     def expect(*labels):
         # Only accept fresh terminal output, never matches from a previous command.
         deadline = time.monotonic() + 20
@@ -155,7 +155,8 @@ def interact(master, server, scenario):
         expect(line)
         os.write(master, b'\r')
 
-    expect('Waterfall')
+    if startup:
+        expect(*startup)
     scenario(enter, expect, lambda keys: os.write(master, keys))
 
 
@@ -197,14 +198,14 @@ def configure(root, server, *, efficiency_base=None):
     return args, project, env
 
 
-def session(args, project, env, server, scenario):
+def session(args, project, env, server, scenario, *, startup=('Waterfall', '/aw-enable: ON', '/aw-trust: Not set')):
     master, slave = pty.openpty()
     try:
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 64, 160, 0, 0))
         with subprocess.Popen(args, cwd=project, env=env, stdin=slave, stdout=slave, stderr=slave,
                               start_new_session=True) as pi:
             try:
-                interact(master, server, scenario)
+                interact(master, server, scenario, startup)
             finally:
                 pi.terminate()
                 try:

@@ -56,7 +56,7 @@ export default function waterfall(pi) {
     if (!active(ctx) && tools.has(event.toolName)) return {block:true,reason:'Waterfall is inactive'};
     return workspaceGuard(ctx,'pi',event,Boolean(root));
   });
-  registerTrust(pi,{host:'pi',enabled:ctx=>ctx.isProjectTrusted() && (!root || current(ctx.cwd)),held:ctx=>selection(ctx)?.held===true,
+  registerTrust(pi,{host:'pi',active,enabled:ctx=>ctx.isProjectTrusted() && (!root || current(ctx.cwd)),held:ctx=>selection(ctx)?.held===true,
     activate:async ctx=>{ if (!active(ctx)) await start({type:'session_start',reason:'startup'},ctx); },
     prior:ctx=>{
       const {source:cwd}=checkout(ctx.cwd), record=explicitPolicy(cwd);

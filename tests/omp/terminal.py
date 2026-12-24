@@ -19,7 +19,7 @@ DONE = 'Greeting check completed.'
 ANSI = re.compile(rb'\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]')
 
 
-def interact(host, master):
+def interact(host, master, scenario):
     def expect(*labels):
         # Only output following the last input counts. With no labels, drain to EOF on /exit.
         deadline = time.monotonic() + 20
@@ -49,10 +49,16 @@ def interact(host, master):
         expect(line)
         os.write(master, b'\r')
 
-    expect('Waterfall · Idle')
-    os.write(master,b'\x1ba')
+    scenario(enter, expect, lambda keys: os.write(master, keys))
+    enter('/exit')
+    expect()
+
+
+def delivery(host, enter, expect, press):
+    expect('Waterfall · Idle', '/aw-enable: ON', '/aw-trust: Not set')
+    press(b'\x1ba')
     expect('No agents in this session', 'close')
-    os.write(master,b'\x1b')
+    press(b'\x1b')
     expect('Fixture')
     enter('Create a greeting file and verify it.')
     expect('Waterfall · Proven (checks only)', DONE)
@@ -67,21 +73,27 @@ def interact(host, master):
     expect('# PRD', PLAN['goal'], '# TRD', PLAN['design'])
     enter('Plan and implement a second greeting')
     expect('Optional standing builder access','src/','Private proposals only','Submit')
-    os.write(master,b'\x1b[C\x1b[C\x1b[C')
+    press(b'\x1b[C\x1b[C\x1b[C')
     expect('Agree and save project builder access')
-    os.write(master,b'\t\t\r')
+    press(b'\t\t\r')
     expect('Approval recorded.')
     enter('/aw-status')
     expect('Builders: on','scoped grant')
     enter('/aw-trust')
     expect('Project authorization','Workspace access','Cancel','Submit')
-    os.write(master,b'\x1b[C')
+    press(b'\x1b[C')
     expect('Trusted Development')
-    os.write(master,b'\t\r')
-    expect('Workspace saved: Trusted Development')
-    enter('/exit')
-    expect()
-    assert len(host.requests) == 9, 'Slash commands must not call the model'
+    press(b'\t\r')
+    expect('Workspace saved: Trusted Development', '/aw-trust: Trusted Development (limited)')
+
+
+def session(host, scenario):
+    master, slave = pty.openpty()
+    with os.fdopen(master, 'rb+', buffering=0) as tty, os.fdopen(slave, 'rb+', buffering=0) as display:
+        fcntl.ioctl(display, termios.TIOCSWINSZ, struct.pack('HHHH', 64, 160, 0, 0))
+        with host.process(stdin=display, stdout=display, stderr=display):
+            display.close()
+            interact(host, tty.fileno(), scenario)
 
 
 def main():
@@ -95,12 +107,8 @@ def main():
                     call('aw_plan',dict(PLAN,newObjective=True,intent='deliver',checks=[''],brief={'journey':'See a greeting'},
                         builders={'write':['src/']})),text('Approval recorded.')])
     with Host(lambda req: next(replies),configured=True) as host:
-        master, slave = pty.openpty()
-        with os.fdopen(master, 'rb+', buffering=0) as tty, os.fdopen(slave, 'rb+', buffering=0) as display:
-            fcntl.ioctl(display, termios.TIOCSWINSZ, struct.pack('HHHH', 64, 160, 0, 0))
-            with host.process(stdin=display, stdout=display, stderr=display):
-                display.close()
-                interact(host, tty.fileno())
+        session(host, lambda *args: delivery(host, *args))
+        assert len(host.requests) == 9, 'Slash commands must not call the model'
     print('OMP PTY: Idle to Proven, matching /aw-status and PRD/TRD via /aw-records.')
 
 

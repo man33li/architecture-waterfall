@@ -453,7 +453,7 @@ export function registerFactory(pi,buildersAvailable) {
   });
 
   for (const name of ['aw-status','aw-records','aw-widget']) {
-    pi.registerCommand(name, { description: name === 'aw-widget' ? 'Show or hide Waterfall: /aw-widget on|off' : 'Inspect product status or generated requirements and decisions',
+    pi.registerCommand(name, { description: name === 'aw-widget' ? 'Show or hide project progress; access status stays visible: /aw-widget on|off' : 'Inspect product status or generated requirements and decisions',
       async handler(args, ctx) {
         if (!ctx.hasUI) return;
         try {

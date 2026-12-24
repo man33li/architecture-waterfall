@@ -14,7 +14,7 @@ With the **OMP or Pi adapter**, the orchestrator uses `aw_plan` instead of writi
 
 These are views, not new files in the checkout. Use the current project requirements instead of writing a competing specification. The agent, not the tracker, interprets intent. Nothing infers a business requirement from a command name. Changes to the requirements must come from the owner.
 
-The **Waterfall** widget shows phase, task progress, product checks, active session lanes, drift, next action and blockers. `/aw-status` shows details, `/aw-records` shows the records, `/aw-widget off` hides it for the session and `/aw-widget on` restores it. The view refreshes at work events, not on a timer. Stored plans resume by session; an open goal from another session can be selected with `aw_progress` (`open`, `run`). A prior goal is never silently adopted just because the directory matches.
+The main terminal always shows `/aw-enable` for this session and `/aw-trust` for the workspace, including during ordinary assistance. The **Waterfall** progress widget shows phase, task progress, product checks, active session lanes, drift, next action and blockers. `/aw-status` shows details, `/aw-records` shows the records, `/aw-widget off` hides only progress and `/aw-widget on` restores it. The view refreshes at work events, not on a timer. Stored plans resume by session; an open goal from another session can be selected with `aw_progress` (`open`, `run`). A prior goal is never silently adopted just because the directory matches.
 
 ## Collaborative planning
 
@@ -182,7 +182,7 @@ The transport uses the real standalone `omp`, disposable homes and a loopback mo
 
 ## Pi staging and verification
 
-For a compatible Pi 1.11.0 efficiency, Code Mode, 641e8c81f8 routing, 6b9d4720ad native, c5feed0b02 swarm, abb6f5f085 engineering, 92b05b7ddb trust, 1bf2f846e7 projects or 70adfca273 discovery release, resolve the current loader's release directory as `ACTIVE_RELEASE`. From this source checkout, set `DEST` to a fresh private sibling path outside discovery. Use the existing profile, not a second workflow. Build, stage and exercise against disposable state:
+For a compatible Pi 1.11.0 efficiency, Code Mode, 641e8c81f8 routing, 6b9d4720ad native, c5feed0b02 swarm, abb6f5f085 engineering, 92b05b7ddb trust, 1bf2f846e7 projects, 70adfca273 discovery or 5d9ce95dcd review release, resolve the current loader's release directory as `ACTIVE_RELEASE`. From this source checkout, set `DEST` to a fresh private sibling path outside discovery. Use the existing profile, not a second workflow. Build, stage and exercise against disposable state:
 
 ```sh
 cargo build --locked --release --manifest-path scripts/Cargo.toml

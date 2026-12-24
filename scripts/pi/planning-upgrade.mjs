@@ -99,12 +99,23 @@ const discovery = {
   'factory/grants.mjs':'9d38704b1a8ec53cc2bcac77670f35c5ad9fa55003e1da11dfdaff0b85bcfeca',
 };
 
+const review = {
+  ...discovery,
+  'extension.mjs':'e81ba099ae54a00909f7bbb8eae32d1902f68a91b1980df959f069a2ff38a644',
+  'factory/monitor.mjs':'ee6b300988a303dc31e59286111e3abe2b9bc560b2c8e522ee7baa81c1284f91',
+};
+
+function projectRelease(root) {
+  const hash=file=>createHash('sha256').update(fs.readFileSync(path.join(root,file))).digest('hex');
+  if (hash('extension.mjs')===review['extension.mjs']) return review;
+  return hash('factory/grants.mjs')===discovery['factory/grants.mjs'] ? discovery : projects;
+}
+
 export function checkRoles(root, codemode) {
   const prior = fs.existsSync(path.join(root, 'factory/capabilities.mjs'));
   const routing = fs.existsSync(path.join(root,'factory/routing.mjs'));
   const nativeRoles = fs.existsSync(path.join(root,'factory/roles.mjs'));
-  const nativeBase = fs.existsSync(path.join(root,'workflow.mjs')) ?
-    (createHash('sha256').update(fs.readFileSync(path.join(root,'factory/grants.mjs'))).digest('hex')===discovery['factory/grants.mjs'] ? discovery : projects) :
+  const nativeBase = fs.existsSync(path.join(root,'workflow.mjs')) ? projectRelease(root) :
     fs.existsSync(path.join(root,'factory/workbench/trust.mjs')) ? trust :
     fs.existsSync(path.join(root,'factory/workbench')) ? engineering :
     fs.existsSync(path.join(root,'factory/grants.mjs')) ? approval :
@@ -128,6 +139,6 @@ export function checkRoles(root, codemode) {
   const bridge = fs.readFileSync(path.join(root, 'factory/pi-path-api.mjs'), 'utf8');
   if (bridge !== `export { readCandidates, resolveToCwd } from ${JSON.stringify(api)};\n`)
     throw Error('Unexpected Pi path API bridge in roles release');
-  if (expectedFiles===projects || expectedFiles===discovery) return 'projects';
+  if ([projects,discovery,review].includes(expectedFiles)) return 'projects';
   return expectedFiles===trust ? 'trust' : expectedFiles===engineering ? 'engineering' : expectedFiles===approval ? 'approval' : nativeRoles ? 'native' : routing ? 'routed' : 'legacy';
 }

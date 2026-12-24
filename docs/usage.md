@@ -22,6 +22,8 @@ The final answer should tell you **what you can run**, where to find it, which c
 
 ## Starting the workflow
 
+Native OMP and Pi always show `/aw-enable` (ON or OFF for this session) and `/aw-trust` (the saved workspace choice) in the main terminal. `Not set` means no workspace choice; existing explicit grants still apply. An ordinary launch can show OFF alongside Trusted Development. Displaying status never enables the workflow or grants access.
+
 | Installation | What to do |
 | --- | --- |
 | Native OMP or Pi | In the trusted checkout, run `/aw-enable` and choose **Waterfall + Trusted Development**, Read-only or Custom. `/aw-status` shows the current goal or Idle. |
@@ -67,7 +69,7 @@ Native OMP and Pi expose these commands:
 | --- | --- |
 | `/aw-status` | You want the current goal, next action, workers, blockers and recorded checks. |
 | `/aw-records` | You want to read the product requirements, technical plan and decisions derived from that goal. |
-| `/aw-widget off` or `/aw-widget on` | You want to hide or restore the display without abandoning the run. |
+| `/aw-widget off` or `/aw-widget on` | Hide or restore project progress. The `/aw-enable` and `/aw-trust` status line stays visible. |
 | `/aw-build` | You deliberately want a **new** delivery conversation from an agreed Build plan. Finish active worker assignments first. |
 
 To **keep the same chat**, close the old process, return to the same project and profile, and use a normal resume command instead:

@@ -118,10 +118,12 @@ test('discover developer stacks without invoking untrusted manifests or wrappers
 
 test('a stale or plan-only dialog cannot authorize development',async()=>{
   const root=create('dialog',{'app.py':'print(1)'});
-  let command,held=true,notice;
-  registerTrust({registerCommand:(_,c)=>{command=c;}},{host:'pi',enabled:()=>true,prior:()=>({}),held:()=>held});
-  const ctx={cwd:root,hasUI:true,hasPendingMessages:()=>false,sessionManager:{getSessionId:()=>1},
-    ui:{notify:s=>{notice=s;},select:(_,choices)=>{
+  let command,held=true,notice,status;
+  const events=new Map();
+  registerTrust({on:(name,handler)=>events.set(name,handler),registerCommand:(_,c)=>{command=c;}},
+    {host:'pi',enabled:()=>true,active:()=>true,prior:()=>({}),held:()=>held});
+  const ctx={cwd:root,hasUI:true,isProjectTrusted:()=>true,hasPendingMessages:()=>false,sessionManager:{getSessionId:()=>1},
+    ui:{setWidget:(_,rows)=>{status=rows?.[0];},notify:s=>{notice=s;},select:(_,choices)=>{
       assert.equal(choices.some(c=>c.includes('Trusted Development')), !held);
       if (!held) decide(root,'pi','revoked');
       return 'Waterfall + Trusted Development — remember for this project';
@@ -132,6 +134,18 @@ test('a stale or plan-only dialog cannot authorize development',async()=>{
   await command.handler('',ctx);
   assert.match(notice,/changed during review/);
   assert.equal(trustFor(root,'pi').mode,'revoked');
+  assert.match(status,/\/aw-enable: ON.*\/aw-trust: Revoked/);
+  decide(root,'pi','edits');
+  events.get('before_agent_start')({},ctx);
+  assert.match(status,/\/aw-trust: Custom: edits/);
+  decide(root,'pi','checks');
+  events.get('agent_settled')({},ctx);
+  assert.match(status,/\/aw-trust: Custom: checks/);
+  ctx.isProjectTrusted=()=>false;
+  events.get('session_tree')({},ctx);
+  assert.match(status,/\/aw-enable: OFF.*\/aw-trust: Host untrusted/);
+  events.get('session_shutdown')({},ctx);
+  assert.equal(status,undefined);
 });
 
 test('new sources, automatic import closure, protected inputs and bounded views',async()=>{
