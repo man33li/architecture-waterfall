@@ -79,6 +79,36 @@ fn reject(root: &Path, input: Value) {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn cross_role_board_filters_unassigned_stale_and_other_session_evidence() {
+    use std::os::unix::fs::MetadataExt;
+    let home = tempdir().unwrap();
+    let root = project(home.path(), "repo");
+    let version = |name: &str| {
+        let s = fs::metadata(root.join(name)).unwrap();
+        format!("{}:{}:{}:{}", s.dev(), s.ino(), s.ctime(), s.ctime_nsec())
+    };
+    let mut post = json!({"op":"find","run":"s","role":"scout","path":"api",
+        "line":1,"kind":"caller","note":"private transcript","version":version("api")});
+    reject(&root, post.clone());
+    post["note"] = json!("");
+    call(&root, post.clone());
+    call(&root, post.clone());
+    let board = |run: &str, path: &str| {
+        call(&root, json!({"op":"board","run":run,"files":[path]}))["findings"].clone()
+    };
+    assert_eq!(board("other", "api"), json!([]));
+    assert_eq!(board("s", "model"), json!([]));
+    assert_eq!(
+        board("s", "api"),
+        json!([{"role":"scout","path":"api","line":1,"kind":"caller","note":"","version":version("api")}])
+    );
+    fs::write(root.join("api"), "different").unwrap();
+    reject(&root, post);
+    assert_eq!(board("s", "api"), json!([]));
+}
+
 fn acquire(run: &str, worker: &str, read: &[&str], write: &[&str]) -> Value {
     json!({"op":"acquire", "run":run, "worker":worker, "read":read, "write":write})
 }

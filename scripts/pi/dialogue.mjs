@@ -1,4 +1,5 @@
 import { rejectSecrets } from './coordination.mjs';
+import { grantChoice } from './grants.mjs';
 
 // Keep a short status in automatic context. Read the full terms only on demand.
 export function productBrief(view) {
@@ -45,19 +46,25 @@ function pages(text) {
   return out;
 }
 
-export async function present(view, dialog) {
+export async function present(view, dialog, option, onAgreement) {
   const {planning, revision} = view;
   if (planning?.state !== 'proposed') throw Error('No current proposal to review');
-  const screens = pages(terms(planning.draft));
+  const access=option?.lines?.map(display).join('\n') ?? option?.notice;
+  const screens = pages(terms(planning.draft)+(access ? '\n'+access : ''));
   const agree = 'Agree to these product terms', revise = 'Request changes', next = 'Next page', back = 'Previous page';
   for (let i = 0; i < screens.length;) {
-    const title = `Product brief · revision ${revision} · ${i+1}/${screens.length}\n${screens[i]}\nScope only — not permission to run, release or deploy.`;
+    const title = `Product brief · revision ${revision} · ${i+1}/${screens.length}\n${screens[i]}\nOrdinary agreement changes no permissions. No release or deployment.`;
     const options = i === screens.length - 1 ? [revise, agree] : [next, revise];
+    if (option?.save && i===screens.length-1) options.push(grantChoice);
     if (i) options.push(back);
     const choice = await dialog.select(title, options);
     if (choice === back && i) { i--; continue; }
     if (choice === next && i < screens.length - 1) { i++; continue; }
-    if (choice === agree && i === screens.length - 1) return dialog.commit(view, 'approve', {});
+    if (i===screens.length-1 && (choice===agree || (option?.save && choice===grantChoice))) {
+      const agreed=dialog.commit(view,'approve',{});
+      onAgreement(choice===grantChoice);
+      return agreed;
+    }
     if (choice === revise) {
       const reason = await dialog.input('What should change in this brief?');
       if (reason) return dialog.commit(view, 'revise', {reason});

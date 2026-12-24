@@ -1,0 +1,141 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {expand,sourceText,replaceOnce,excerpt} from '../scripts/workbench/source.mjs';
+import {workspace} from '../scripts/workbench/index.mjs';
+import {rightsFor} from '../scripts/workbench/policy.mjs';
+import {fanout} from '../scripts/fanout.mjs';
+
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'aw-tools-'));
+const root=path.join(dir,'project');
+process.env.XDG_STATE_HOME=path.join(dir,'state');
+fs.mkdirSync(path.join(root,'src'),{recursive:true});
+const policy=fileURLToPath(new URL('../scripts/workbench/policy.mjs',import.meta.url));
+const file=path.join(dir,'rules.json');
+function approve(roles) {
+  fs.writeFileSync(file,JSON.stringify({root,roles}),{mode:0o600});
+  execFileSync(process.execPath,[policy,'approve','omp',root,file],{stdio:'pipe'});
+}
+function view(role) {
+  return workspace({root,host:'omp',session:'test',role,reject:()=>{}});
+}
+process.on('exit',()=>fs.rmSync(dir,{recursive:true,force:true}));
+
+test('tree and transitive import snapshots respect permits and exclude links, hidden inputs and credentials',()=>{
+  for (const [name,data] of Object.entries({'a.ts':'import "./b"','b.ts':'import "./a";import "./c"','c.ts':'export const n=9',
+    'd.ts':'import \"./b.js\"','secret.key':'private','.env':'private'})) fs.writeFileSync(path.join(root,'src',name),data);
+  fs.writeFileSync(file,'private policy',{mode:0o600});
+  fs.symlinkSync(file,path.join(root,'src/link'));
+  assert.deepEqual(expand(root,['src/'],['src/a.ts'],['src/'],'imports'),['src/b.ts','src/c.ts']);
+  assert.deepEqual(expand(root,['src/'],['src/d.ts'],['src/'],'imports'),['src/a.ts','src/b.ts','src/c.ts']);
+  assert.deepEqual(expand(root,['src/'],['src/a.ts'],['src/']),['src/b.ts','src/c.ts','src/d.ts']);
+  assert.throws(()=>expand(root,['src/'],[],['src/a.ts']),/outside/);
+  assert.throws(()=>sourceText(root,'src/link'),/linked/);
+  assert.throws(()=>sourceText(root,'../rules.json'),/relative/);
+  assert.throws(()=>replaceOnce('aaaa','aaa','b'),/unique/);
+  assert.equal(replaceOnce('one\r\ntwo','two','$&'),'one\r\n$&');
+  assert.deepEqual(excerpt('one\ntwo\nthree',2,1),[{line:2,text:'two',truncated:false}]);
+});
+
+test('fixed engineering commands fail closed, no cross-role access, no host files or network, timeout and revoke',async()=>{
+  const cmd=(code,seconds=3)=>({kind:'debug',argv:['/usr/bin/node','-e',code],seconds});
+  const commands={test:cmd('const fs=require("fs");console.log([fs.existsSync("src/a.ts"),fs.existsSync("src/b.ts"),fs.existsSync("/home"),Object.keys(require("os").networkInterfaces()).filter(n=>n!=="lo").length].join(","))'),
+    hang:cmd('setTimeout(()=>{},10000)',1),bad:cmd('process.exit(9)'),large:cmd('console.log(\"hidden\".repeat(800))')};
+  assert.throws(()=>approve({scout:{read:['src/'],commands}}));
+  approve({reviewer:{read:['src/a.ts'],commands}});
+  const reviewer=view('reviewer');
+  await assert.rejects(view('builder').execute({op:'run',id:'test'}),/not approved/);
+  await assert.rejects(reviewer.execute({op:'run',id:'arbitrary'}),/approved/);
+  const result=await reviewer.execute({op:'run',id:'test'});
+  assert.equal(result.output.trim(),'true,false,false,0');
+  assert.equal((await reviewer.execute({op:'run',id:'bad'})).exit,9);
+  await assert.rejects(reviewer.execute({op:'run',id:'hang'}),/timed out/);
+  const inFlight=reviewer.execute({op:'run',id:'test'});
+  execFileSync(process.execPath,[policy,'revoke','omp',root]);
+  await assert.rejects(inFlight,/grant changed/);
+  await assert.rejects(reviewer.execute({op:'run',id:'test'}),/grant changed/);
+  const rule={builder:{read:['src/a.ts'],commands}};
+  approve(rule);
+  const lane={files:['src/a.ts'],write:[],create:[],commands:[],cwd:root,dir,read:f=>sourceText(root,f),
+    generation:rightsFor(root,'omp','builder').generation};
+  const local=()=>workspace({root,host:'omp',session:'local',role:'builder',lane,reject:()=>{}});
+  await assert.rejects(local().execute({op:'run',id:'large'}),/not approved/);
+  lane.commands.push('large');
+  const log=await local().execute({op:'run',id:'large'});
+  assert.equal(log.log,'large');
+  assert.match((await local().execute({op:'log',id:'large'}))[0].text,/hidden/);
+  approve(rule);
+  await assert.rejects(local().execute({op:'run',id:'large'}),/not approved/);
+  lane.generation=rightsFor(root,'omp','builder').generation;
+  await assert.rejects(local().execute({op:'log',id:'large'}),/ENOENT/);
+});
+
+test('approved build can use declared system modules but not host-local paths',async()=>{
+  const version=execFileSync('/usr/bin/cmake',['--version'],{encoding:'utf8'}).match(/cmake version (\d+\.\d+)/)[1];
+  const modules='cmake-'+version;
+  const script='check.cmake';
+  fs.writeFileSync(path.join(root,script),`include(CMakePrintHelpers)
+if(EXISTS /usr/local)
+  message(FATAL_ERROR "unrelated local files")
+endif()
+message(STATUS "module loaded")
+`);
+  const reviewer={read:[script],assets:['/usr/share/'+modules],commands:{
+    probe:{kind:'build',argv:['/usr/bin/cmake','-P',script],seconds:10}}};
+  approve({reviewer:{...reviewer,assets:[]}});
+  const missing=await view('reviewer').execute({op:'run',id:'probe'});
+  assert.equal(missing.passed,false);
+  assert.match(missing.output,/CMAKE_ROOT|CMakePrintHelpers/);
+  approve({reviewer});
+  const result=await view('reviewer').execute({op:'run',id:'probe'});
+  assert.equal(result.exit,0,result.output);
+  assert.match(result.output,/module loaded/);
+  assert.throws(()=>approve({reviewer:{...reviewer,assets:['/usr/local']}}));
+});
+
+test('pull diagnostics cannot be replaced by an early empty push',async()=>{
+  const protocol=`
+    let buffer='';
+    function reply(frame) {
+      const data=JSON.stringify({jsonrpc:'2.0',...frame});
+      process.stdout.write('Content-Length: '+Buffer.byteLength(data)+'\\r\\n\\r\\n'+data);
+    }
+    process.stdin.on('data',data=>{
+      buffer+=data;
+      while (buffer.includes('\\r\\n\\r\\n')) {
+        const start=buffer.indexOf('\\r\\n\\r\\n')+4;
+        const end=start+Number(buffer.match(/Content-Length: (\\d+)/)[1]);
+        if (end>buffer.length) return;
+        const msg=JSON.parse(buffer.slice(start,end));
+        buffer=buffer.slice(end);
+        if(msg.id===1) reply({id:1,result:{capabilities:{diagnosticProvider:{}}}});
+        if(msg.method==='textDocument/didOpen') reply({method:'textDocument/publishDiagnostics',params:{uri:msg.params.textDocument.uri,diagnostics:[]}});
+        if(msg.id===2) reply({id:2,result:{kind:'full',items:[{message:'Pull diagnosis'}]}});
+      }
+    });`;
+  approve({scout:{read:['src/a.ts'],language:{protocol:'lsp',languageId:'typescript',argv:['/usr/bin/node','-e',protocol]}}});
+  const response=await view('scout').execute({op:'diagnostics',path:'src/a.ts'});
+  assert.deepEqual(response.answer,[{message:'Pull diagnosis'}]);
+});
+
+test('scheduler overhead on one 12-job dependency wave',()=>{
+  const ctx={sessionManager:{getSessionId:()=>'bench',getEntries:()=>[]}};
+  const jobs=Array.from({length:12},(_,i)=>({name:'J'+i,role:'scout',task:'Inspect '+i}));
+  const samples=[];
+  for (let repeat=0;repeat<51;repeat++) {
+    const pool=fanout({appendEntry(){}},{enabled:()=>true,binding:()=>1,check:()=>{}});
+    const start=performance.now();
+    const batch=pool.control(ctx,{op:'start',size:'large',jobs}).ready;
+    pool.reserve(ctx,'dispatch',batch);
+    pool.launched('dispatch',batch.map(j=>({id:j.name})));
+    for (const j of jobs) {pool.complete(j.name,true);pool.control(ctx,{op:'accept',name:j.name});}
+    samples.push(performance.now()-start);
+    assert.equal(pool.control(ctx,{op:'close'}).active,0);
+  }
+  samples.sort((a,b)=>a-b);
+  console.log('12-job scheduling only, excluding host I/O: median',samples[25].toFixed(3),'ms');
+});

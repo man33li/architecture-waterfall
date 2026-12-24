@@ -38,7 +38,7 @@ OMP's native JS `eval` (a general-purpose runtime, **not** a sandbox):
 
 ```js
 const r = await tool.aw_inspect({include:['memory','plans'], query:'billing'});
-if (r.hasError) throw Error(r.text);
+if (r.isError || r.hasError || !r.details?.structuredContent) throw Error(r.text);
 const {memory, plans} = r.details.structuredContent;
 print({keys:memory.notes.map(n => n.key), open:plans.map(p => p.goal)});
 ```

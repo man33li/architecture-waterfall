@@ -115,10 +115,13 @@ class Provider(BaseHTTPRequestHandler):
                                     'function': {'name': name, 'arguments': json.dumps(args)}}]
         chunk = {'id': 'journey', 'object': 'chat.completion.chunk', 'created': 1, 'model': 'fixture',
                  'choices': [{'index': 0, 'delta': delta, 'finish_reason': 'tool_calls' if server.pending else 'stop'}]}
+        body=b'data: ' + json.dumps(chunk).encode() + b'\n\ndata: [DONE]\n\n'
         self.send_response(200)
         self.send_header('Content-Type', 'text/event-stream')
+        self.send_header('Content-Length',str(len(body)))
+        self.send_header('Connection','close')
         self.end_headers()
-        self.wfile.write(b'data: ' + json.dumps(chunk).encode() + b'\n\ndata: [DONE]\n\n')
+        self.wfile.write(body)
 
 
 class TrialServer(HTTPServer):
@@ -213,8 +216,10 @@ def session(args, project, env, server, scenario):
         os.close(master)
 
 
-def run(root, server, script=journey, scenario=delivery):
+def run(root, server, script=journey, scenario=delivery, setup=None):
     args, project, env = configure(root, server)
+    if setup:
+        setup(root,env)
     server.script = script(project)
     next(server.script)
     session(args, project, env, server, scenario)

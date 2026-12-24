@@ -136,7 +136,7 @@ def codemode():
         with h.rpc(session=session) as rpc:
             projection = script.tool(rpc,'eval',{'language':'js','code':"""
                 const r = await tool.aw_inspect({include:['memory','plans','verification']});
-                if (r.hasError) throw Error(r.text);
+                if (r.isError || r.hasError || !r.details?.structuredContent) throw Error(r.text);
                 const {memory,plans,verification:v} = r.details.structuredContent;
                 print(JSON.stringify({run:v.run, listed:plans.some(p=>p.run===v.run), passed:v.passed,
                     next:v.remaining.filter(c=>!c.manual).map(c=>c.outcome),
@@ -148,19 +148,22 @@ def codemode():
                 async function attempt(call) {
                     try {
                         const result = await call;
-                        return result.hasError ? result.text : 'accepted';
+                        return result.isError || result.hasError ? result.text : 'accepted';
                     } catch (e) { return String(e); }
                 }
                 const forget = await attempt(tool.aw_forget({key:'format'}));
                 const candidate = await attempt(tool.aw_progress({op:'candidate'}));
+                const grant = await attempt(tool.aw_plan({goal:'Widen scope',design:'Export',artifact:'report',
+                    inputs:[],criteria:['Opens'],checks:[''],brief:{journey:'Open report'},intent:'deliver',builders:{write:['src/']}}));
                 const spoof = await attempt(tool.aw_inspect({include:['verification'],run:'other',session:'other'}));
                 const duplicate = await attempt(tool.aw_inspect({include:['memory','memory']}));
                 const nested = await tool.bash({command:"grep '^Ready' report"});
-                print(JSON.stringify({forget,candidate,spoof,duplicate,output:nested.text}));
+                print(JSON.stringify({forget,candidate,grant,spoof,duplicate,output:nested.text}));
             """})
             denied = json.loads(denied)
-            assert all('direct native' in denied[k] for k in ('forget','candidate')), denied
-            assert all(denied[k]!='accepted' for k in ('spoof','duplicate')), denied
+            assert all('direct native' in denied[k] for k in ('forget','candidate','grant')), denied
+            assert 'Expected include and optional query only' in denied['spoof'], denied
+            assert denied['duplicate']!='accepted', denied
             assert 'Ready v2' in denied['output'] and cli(h,'context')['stale']==['format'], denied
             state = cli(h,'status',run)
             assert not state['passed'] and not state.get('candidate'), state

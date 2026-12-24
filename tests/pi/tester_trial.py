@@ -56,7 +56,7 @@ class Tester(Fixture):
         names = {t['function']['name'] for t in request.get('tools', [])}
         if 'tester_ui' not in names:
             return super().answer(request)
-        require(names == {'tester_ui'}, 'tester profile widened')
+        require(names == {'tester_ui','aw_work'}, 'tester profile widened')
         messages = request['messages']
         last = text(messages[-1])
         if not self.step:
@@ -69,6 +69,10 @@ class Tester(Fixture):
             require(color(self.cwd/'screen-4.png') == '00ff00', 'expected green after click')
         elif self.step == 5:
             require('stopped' in last, last[:200])
+            self.step+=1
+            return 'expired_tester','aw_work',{'op':'scope'}
+        elif self.step == 6:
+            require('No current application assignment' in last,last[:200])
             self.complete.set()
             self.events.put({'type':'observed'})
             return None

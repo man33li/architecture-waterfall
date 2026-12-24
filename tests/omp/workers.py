@@ -53,7 +53,7 @@ def actor(team, name):
     req = yield
     assert 'scoped invoice rule' in messages(req,'user'), messages(req,'user')[:400]
     # OMP surfaces its intrinsic report_issue command in shell-less sessions.
-    assert tools(req) - {'report_issue','yield'} == ({'aw_read','aw_write','aw_test'} if name == 'Left' else {'aw_read','aw_write'}), tools(req)
+    assert tools(req) - {'report_issue','yield'} == ({'aw_read','aw_write','aw_test','aw_work'} if name == 'Left' else {'aw_read','aw_write','aw_work'}), tools(req)
     team.started.wait()
     if name == 'Left':
         req = yield call('aw_read',{'path':'rule','highlight':1})
@@ -125,7 +125,7 @@ def proposals():
             (h.root/'rule').write_text('aggregate revised\n')
             drift = team.tool(rpc,'eval',{'language':'js','code':"""
                 const r = await tool.aw_inspect({include:['workers','memory']});
-                if (r.hasError) throw Error(r.text);
+                if (r.isError || r.hasError || !r.details?.structuredContent) throw Error(r.text);
                 const {workers,memory} = r.details.structuredContent;
                 print(JSON.stringify({drift:workers.filter(w=>w.write.includes('right')).flatMap(w=>w.drift),
                     stale:memory.stale, private:workers.some(w=>'token' in w || 'reservation' in w)}));
@@ -145,6 +145,8 @@ def proposals():
 def tester():
     req = yield
     assert 'aw_observe' in tools(req) and 'aw_verdict' in tools(req),tools(req)
+    req = yield call('aw_work',{'op':'scope'})
+    assert json.loads(last(req))['role']=='tester'
     req = yield call('aw_verdict',{'criterion':0,'passed':True,'evidence':'No action yet'})
     assert 'operate' in last(req),last(req)
     for action, visible in [('show','empty'),('add','updated'),('show','Ada')]:
@@ -152,6 +154,8 @@ def tester():
         assert visible in last(req),last(req)
     req = yield call('aw_verdict',{'criterion':0,'passed':True,'evidence':'Observed empty, added Ada, saw Ada'})
     assert json.loads(last(req))['passed']
+    req = yield call('aw_work',{'op':'scope'})
+    assert 'No active independent tester' in last(req),last(req)
     yield text('Verified the saved entry.')
 
 

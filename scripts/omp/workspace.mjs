@@ -3,9 +3,10 @@ import path from 'node:path';
 import os from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { execFile } from 'node:child_process';
+import { checkSource } from './grants.mjs';
 import { accessList, clean, delegation, home, permitted, privateDirectory, privateRead, projectKey, rejectSecrets, request } from './service.mjs';
 
-const bytes = 256 * 1024;
+const bytes = 1024 * 1024;
 const random = n => randomBytes(n).toString('hex');
 const swarm = (root, data) => request(root, 'swarm', data);
 
@@ -15,6 +16,8 @@ export function authorize(root, scope) {
   if (!policy) throw Error('No builder grant. Continue authorized work inline.');
   for (const kind of ['read', 'write', 'create']) {
     for (const file of accessList(scope[kind])) {
+      checkSource(file,kind);
+      if (kind!=='read' && permitted(policy.protect ?? [],file)) throw Error('Protected builder target');
       if (file.endsWith('/') || !permitted(policy[kind] ?? [], file)) throw Error(`No ${kind} grant for ${file}`);
     }
   }
@@ -114,7 +117,7 @@ function checkedText(file) {
   const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
   try {
     const stat = fs.fstatSync(fd);
-    if (!stat.isFile() || stat.nlink !== 1 || stat.size > bytes) throw Error('Expected regular text up to 256 KiB');
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size > bytes) throw Error('Expected regular text up to 1 MiB');
     const text = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true}).decode(fs.readFileSync(fd));
     if (text.includes('\0')) throw Error('Expected text, not binary');
     rejectSecrets(text);
@@ -146,7 +149,7 @@ export function launch(root, run, scope, binding) {
       }
       const text = checkedText(src);
       total += Buffer.byteLength(text);
-      if (total > 4 * 1024 * 1024) throw Error('Narrow worker inputs to 4 MiB');
+      if (total > 16 * 1024 * 1024) throw Error('Narrow worker inputs to 16 MiB');
       fs.writeFileSync(dest, text, {flag:'wx', mode:0o600});
       if (scope.write.includes(f)) baseline.push(projectKey(text));
     }
@@ -179,17 +182,17 @@ export function bind(lane, session) {
   return authorize(lane.root, lane.scope);
 }
 
-export function readFile(lane, file, highlight) {
+export function readFile(lane, file, highlight,notify=true) {
   if (!lane.read.includes(file) && !lane.write.includes(file)) throw Error('Outside assignment');
   const text = checkedText(path.join(copy(lane), file));
   if (highlight && (!lane.read.includes(file) || highlight > text.split('\n').length)) throw Error('Highlight an existing shared input line');
-  if (lane.read.includes(file)) send(lane, 'publish', {path:file, text:highlight ? `check line ${highlight} of this input` : 'read this input'});
+  if (notify && lane.read.includes(file)) send(lane, 'publish', {path:file, text:highlight ? `check line ${highlight} of this input` : 'read this input'});
   return text;
 }
 
 export function propose(lane, file, content) {
   if (!lane.write.includes(file)) throw Error('Not a proposal target');
-  if (content.includes('\0') || Buffer.byteLength(content) > bytes) throw Error('Expected text up to 256 KiB');
+  if (content.includes('\0') || Buffer.byteLength(content) > bytes) throw Error('Expected text up to 1 MiB');
   rejectSecrets(content);
   const temp = path.join(lane.dir, 'new');
   fs.writeFileSync(temp, content, {mode:0o600, flag:'wx'});

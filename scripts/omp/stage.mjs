@@ -2,10 +2,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { accessList, home, privateRead, saveProject, trustParent } from './service.mjs';
+import { accessList, home, privateDirectory, privateRead, saveProject, trustParent } from './service.mjs';
 import { alias, profile, roles } from './roles.mjs';
 
 const usage = `node scripts/omp/stage.mjs AW_BINARY NEW_PACKAGE PROJECT [PROJECT...]
+       node scripts/omp/stage.mjs --upgrade OLD_PACKAGE AW_BINARY NEW_PACKAGE
        node scripts/omp/stage.mjs --project PACKAGE PROJECT [PRIVATE_POLICY.json]
        node scripts/omp/stage.mjs --remove PACKAGE PROJECT
        node scripts/omp/stage.mjs --trust-parent PACKAGE PROJECTS_DIRECTORY`;
@@ -35,12 +36,12 @@ function policyFor(root, filename) {
   if (raw.root !== root || Object.keys(raw).some(k => !['root','builders','tester'].includes(k))) throw Error('Expected an exact project and its grants');
   const policy = {};
   if (raw.builders) {
-    const {read,write,create,tests={}} = raw.builders;
+    const {read,write,create,protect,tests={}} = raw.builders;
     for (const [,argv] of entries(tests)) {
       approved(argv,root);
       if (!/^\/(?:usr\/)?bin\/[\w.+-]+$/.test(argv[0])) throw Error('Use a system executable in the private test sandbox');
     }
-    policy.builders = {read:accessList(read), write:accessList(write), create:accessList(create),tests};
+    policy.builders = {read:accessList(read), write:accessList(write), create:accessList(create),protect:accessList(protect),tests};
   }
   if (raw.tester) {
     const {artifact,actions} = raw.tester;
@@ -66,19 +67,39 @@ if (mode === '--trust-parent') {
   saveProject(dir,root,mode === '--remove' ? null : policyFor(root,roots[1]));
   console.log(`${mode === '--remove' ? 'Removed' : 'Configured'} Waterfall project: ${root}`);
 } else {
-  if (mode.startsWith('--')) throw Error(usage);
-  const binary = fs.realpathSync(mode);
-  const dest = path.join(fs.realpathSync(path.dirname(destination)),path.basename(destination));
-  const projects = roots.map(root => fs.realpathSync(root));
+  const upgrade=mode==='--upgrade';
+  if (upgrade ? roots.length!==2 : mode.startsWith('--')) throw Error(usage);
+  const binary = fs.realpathSync(upgrade ? roots[0] : mode);
+  const target=upgrade ? roots[1] : destination;
+  const dest = path.join(fs.realpathSync(path.dirname(target)),path.basename(target));
+  const projects = upgrade ? [] : roots.map(root => fs.realpathSync(root));
+  const records=new Map();
+  if (upgrade) {
+    const old=fs.realpathSync(destination), dir=path.join(old,'projects');
+    privateDirectory(old);
+    privateDirectory(dir);
+    for (const name of fs.readdirSync(dir)) {
+      // An interrupted atomic replacement may leave an unpublished sibling.
+      if (/^(parent-)?[0-9a-f]{64}\.json\.[0-9a-f-]{36}$/.test(name)) continue;
+      if (!/^(parent-)?[0-9a-f]{64}\.json$/.test(name)) throw Error('Finish project policy updates before staging');
+      const file=path.join(dir,name), record=privateRead(file);
+      if (!path.isAbsolute(record.root)) throw Error('Invalid registration');
+      if (!name.startsWith('parent-')) projects.push(record.root);
+      records.set(name,file);
+    }
+  }
   const src = path.resolve(home,'../..');
   if ([src,...projects].some(dir => dest === dir || dest.startsWith(dir+path.sep))) throw Error('Stage outside the source and project');
   fs.mkdirSync(dest,{mode:0o700});
   try {
     for (const dir of ['agents','bin','projects','witnesses']) fs.mkdirSync(path.join(dest,dir));
-    for (const project of projects) saveProject(dest, project, {});
+    if (upgrade) {
+      for (const [name,file] of records) fs.copyFileSync(file,path.join(dest,'projects',name),fs.constants.COPYFILE_EXCL);
+    } else for (const project of projects) saveProject(dest, project, {});
     for (const name of ['package.json','index.js','service.mjs','memory.mjs','roles.mjs','evidence.mjs','planning.mjs',
       'coordination.mjs','workspace.mjs','tester.mjs','swarm.mjs']) fs.copyFileSync(path.join(home,name),path.join(dest,name));
-    for (const file of ['capabilities.mjs','routing.mjs','fanout.mjs']) fs.copyFileSync(path.join(home,'..',file),path.join(dest,file));
+    for (const file of ['capabilities.mjs','routing.mjs','fanout.mjs','grants.mjs']) fs.copyFileSync(path.join(home,'..',file),path.join(dest,file));
+    fs.cpSync(path.join(home,'../workbench'),path.join(dest,'workbench'),{recursive:true});
     // Pure presentation functions, shared with Pi. No Pi host, loaders or dependencies.
     fs.copyFileSync(path.join(home,'../pi/widget.mjs'),path.join(dest,'widget.mjs'));
     fs.copyFileSync(path.join(src,'SKILL.md'),path.join(dest,'SKILL.md'));
@@ -97,7 +118,9 @@ if (mode === '--trust-parent') {
     const probe = fs.mkdtempSync(path.join(dest,'.probe-'));
     const check = (service,data) => JSON.parse(execFileSync(aw,[service],{input:JSON.stringify(data),cwd:probe,
       env:{HOME:probe,XDG_STATE_HOME:probe},encoding:'utf8',timeout:5000}));
-    if (check('flow',{op:'discuss',run:'probe',topic:'A new project',expectedRevision:0}).phase !== 'Plan' ||
+    const draft=check('flow',{op:'plan',run:'probe',expectedRevision:0,goal:'Test',artifact:'demo',inputs:[],
+      criteria:['Opens'],design:'CLI',brief:{journey:'Open demo'},builders:{write:['src/']}});
+    if (!check('swarm',{op:'board',run:'probe',files:[]}).findings || draft.planning?.builders?.write[0]!=='src/' ||
         check('swarm',{op:'contract_stamp',files:['api']}).contractStamp !== null ||
         check('inspect',{include:['verification']}).verification !== null) throw Error('Use a current aw binary');
     fs.rmSync(probe,{recursive:true});

@@ -123,7 +123,9 @@ function installHelper() {
   const stamp = request('swarm', {op:'contract_stamp', files:['demo:input']});
   const view = request('flow', {run:'stage', op:'discuss', topic:'Stage the demo', expectedRevision:0,
     questions:[{id:'scope', question:'Which audience?', why:'Affects UI'}]});
-  if (stamp.contractStamp !== null || view.phase !== 'Plan' || view.planning?.state !== 'exploring' || view.planning.frontier[0] !== 'scope')
+  const draft=request('flow',{op:'plan',run:'probe',expectedRevision:0,goal:'Test',artifact:'demo',inputs:[],
+    criteria:['Opens'],design:'CLI',brief:{journey:'Open demo'},builders:{write:['src/']}});
+  if (!request('swarm',{op:'board',run:'probe',files:[]}).findings || draft.planning?.builders?.write[0]!=='src/' || stamp.contractStamp !== null || view.phase !== 'Plan' || view.planning?.state !== 'exploring' || view.planning.frontier[0] !== 'scope')
     throw Error('Rebuild aw with planning and contract stamp support');
   fs.rmSync(cwd, {recursive:true});
 }
@@ -139,8 +141,9 @@ try {
     const staged = path.join(dest, 'aw-source');
     copy(source, staged);
     fs.accessSync(path.join(staged, 'PLANNING.md'), fs.constants.R_OK);
-    for (const name of ['capabilities.mjs','routing.mjs','fanout.mjs'])
+    for (const name of ['capabilities.mjs','routing.mjs','fanout.mjs','grants.mjs'])
       fs.copyFileSync(path.join(staged,name), path.join(dest,'factory',name));
+    copy(path.join(staged,'workbench'),path.join(dest,'factory','workbench'));
     for (const name of ['monitor','widget','dialogue','roles','swarm']) {
       const file = path.join(dest, 'factory', name + '.mjs');
       fs.copyFileSync(path.join(here, name + '.mjs'), file);
@@ -159,10 +162,12 @@ try {
     copy(path.join(here, 'profiles'), path.join(dest, 'profiles'));
   }
   if (!upgrade) {
-    if (routed !== 'native') {
+    if (routed !== 'native' && routed !== 'approval') {
       applyPatch(routed === 'routed' ? 'native-routing.patch' : 'routing.patch');
       applyPatch('preflight.patch');
     }
+    if (routed !== 'approval') applyPatch('approval.patch');
+    applyPatch('workbench.patch');
     const file = path.join(dest,'SKILL.md');
     const current = fs.readFileSync(file,'utf8');
     const start = heading(current,routing);

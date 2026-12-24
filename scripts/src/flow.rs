@@ -82,6 +82,8 @@ struct Plan {
     contracts: Vec<Contract>,
     #[serde(skip_serializing_if = "Option::is_none")]
     brief: Option<Box<Brief>>,
+    #[serde(skip_serializing)]
+    builders: Option<Box<agreement::BuilderPaths>>,
 }
 
 #[derive(PartialEq, Deserialize, Serialize)]

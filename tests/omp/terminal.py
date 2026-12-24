@@ -65,9 +65,17 @@ def interact(host, master):
     expect('Run: ' + run[1], 'Goal: ' + PLAN['goal'], 'OMP todos 1/1','Swarm small','0/2 active')
     enter('/aw-records')
     expect('# PRD', PLAN['goal'], '# TRD', PLAN['design'])
+    enter('Plan and implement a second greeting')
+    expect('Optional standing builder access','src/','Private proposals only','Submit')
+    os.write(master,b'\x1b[C\x1b[C\x1b[C')
+    expect('Agree and save project builder access')
+    os.write(master,b'\t\t\r')
+    expect('Approval recorded.')
+    enter('/aw-status')
+    expect('Builders: on','scoped grant')
     enter('/exit')
     expect()
-    assert len(host.requests) == 7, 'Slash commands must not call the model'
+    assert len(host.requests) == 9, 'Slash commands must not call the model'
 
 
 def main():
@@ -77,7 +85,9 @@ def main():
                     call('todo', {'op':'done','task':'Prepare greeting'}),
                     call('bash', {'command': PLAN['checks'][0]}),
                     call('aw_swarm', {'op':'start','size':'small','limit':2,'jobs':[
-                        {'name':'Inspect','role':'reviewer','task':'Check greeting output'}]}), text(DONE)])
+                        {'name':'Inspect','role':'reviewer','task':'Check greeting output'}]}), text(DONE),
+                    call('aw_plan',dict(PLAN,newObjective=True,intent='deliver',checks=[''],brief={'journey':'See a greeting'},
+                        builders={'write':['src/']})),text('Approval recorded.')])
     with Host(lambda req: next(replies),configured=True) as host:
         master, slave = pty.openpty()
         with os.fdopen(master, 'rb+', buffering=0) as tty, os.fdopen(slave, 'rb+', buffering=0) as display:

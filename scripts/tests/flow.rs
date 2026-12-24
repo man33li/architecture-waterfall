@@ -106,6 +106,31 @@ fn revised(mut request: Value, status: &Value) -> Value {
 }
 
 #[test]
+fn changing_only_builder_paths_supersedes_an_open_approval() {
+    let home = tempdir().unwrap();
+    let root = home.path().join("repo");
+    fs::create_dir(&root).unwrap();
+    let run = |req| flow(&root, "scope", req);
+    let mut proposal = draft();
+    proposal["builders"] = json!({"write":["src/"]});
+    proposal["expectedRevision"] = json!(0);
+    let broad = run(proposal.clone());
+    proposal["builders"] = json!({"write":["src/export.rs"]});
+    let narrow = run(revised(proposal, &broad));
+    let approve = json!({"op":"approve"});
+    reject(&root, "scope", revised(approve.clone(), &broad));
+    assert_eq!(
+        narrow["planning"]["builders"]["write"],
+        json!(["src/export.rs"])
+    );
+    let plain = run(revised(draft(), &narrow));
+    reject(&root, "scope", revised(approve.clone(), &narrow));
+    let agreed = run(revised(approve, &plain));
+    assert_eq!(agreed["planning"]["state"], "agreed");
+    assert!(agreed["planning"].get("builders").is_none());
+}
+
+#[test]
 fn answer_correction_reopens_only_dependents_and_stale_agreement_cannot_commit() {
     let home = tempdir().unwrap();
     let root = home.path().join("repo");

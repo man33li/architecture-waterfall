@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { rejectSecrets } from './service.mjs';
+import { accessList, builderSnapshot, rejectSecrets, updateBuilders } from './service.mjs';
+import { additionalScope, finishOffer, grantChoice, grantGuidance, offer, reviewOffer } from './grants.mjs';
 
 const operations = ['status', 'open', 'brief', 'review', 'step', 'fix', 'replan', 'blocked', 'resume', 'candidate'];
 
@@ -24,7 +25,7 @@ function choices(topic, questions) {
 }
 
 // Show the complete product promise, not the interview or executable checks.
-function proposal({ revision, planning }) {
+function proposal({ revision, planning }, option) {
   const { goal, artifact, criteria, design, brief } = planning.draft;
   const field = (label, value) => `<p><strong>${label}:</strong> ${html(value)}</p>`;
   const parts = [`<form><fieldset><legend>Product brief · revision ${revision}</legend>`,
@@ -37,11 +38,15 @@ function proposal({ revision, planning }) {
   for (const { term, meaning } of brief.terms) parts.push(field('Term', `${term} — ${meaning}`));
   parts.push(field('Proposed route', design));
   if (brief.readiness) parts.push(field('Builder perspective', brief.readiness));
-  parts.push(`<p>Scope only. Not permission to run commands, release or deploy.</p>
+  if (option?.lines) parts.push('<strong>Optional standing builder access</strong>',
+    ...option.lines.map(line=>`<p>${html(line)}</p>`));
+  else if (option?.notice) parts.push(`<p>${html(option.notice)}</p>`);
+  parts.push(`<p>Ordinary agreement changes no permissions. Not permission to run commands, release or deploy.</p>
     <label>Review <select name="decision">
       <option value="defer">Decide later</option>
       <option value="revise">Request changes</option>
       <option value="agree">Agree to these product terms</option>
+      ${option?.save ? `<option value="grant">${grantChoice}</option>` : ''}
     </select></label>
     <label>What should change? A correction overrides agreement.<textarea name="reason"></textarea></label>
     </fieldset></form>`);
@@ -127,18 +132,43 @@ export function registerPlanning(pi, host) {
     return response;
   }
 
+  function builderOffer(ctx,view) {
+    const allowed=()=>host.enabled(ctx) && host.buildersEnabled() && !host.held && !host.deferred.has('grant') &&
+      ctx.sessionModes?.getState().plan.status!=='active';
+    if (!allowed()) return;
+    return reviewOffer(view,requested=>{
+      const root=host.root, previous=builderSnapshot(root);
+      if (previous.policy.buildersRevoked) return;
+      const current=previous.policy.builders;
+      const scope=additionalScope(current,requested);
+      if (!scope) return {notice:'Existing project builder access covers these paths.'};
+      const {added,merged}=scope;
+      for (const kind of ['read','write','create']) accessList(merged[kind]);
+      return offer(root,added,()=>{
+        if (!allowed() || host.root!==root) throw Error('Builder access changed');
+        updateBuilders(root,previous,{...current,...merged,tests:current?.tests ?? {}});
+      });
+    });
+  }
+
   async function review(ctx, view, signal) {
     if (view.planning?.state !== 'proposed') throw Error('No current proposal to review');
-    const reply = await dialog(ctx, view, signal, () => proposal(view));
+    let option;
+    const reply = await dialog(ctx, view, signal, () => {
+      option=builderOffer(ctx,view);
+      return proposal(view,option);
+    });
     const choice = reply?.data.decision;
-    if (choice === 'revise' || choice === 'agree') {
+    const grant=choice==='grant' && Boolean(option?.save);
+    if (choice === 'revise' || choice === 'agree' || grant) {
       const reason = [reply.data.reason?.trim(), ...(reply.notes ?? []).map(note => `${note.option}: ${note.text}`)]
         .filter(Boolean).join('\n');
       if (reason) return status(change(ctx, 'revise', { reason }, view));
-      if (choice === 'agree') {
+      if (choice === 'agree' || grant) {
         const agreed = change(ctx, 'approve', {}, view);
+        const builders=finishOffer(option,grant);
         if (!host.held) host.progressed = true;
-        return status(agreed);
+        return {...status(agreed),builders};
       }
     }
     host.deferred.add(view.run);
@@ -175,14 +205,17 @@ export function registerPlanning(pi, host) {
       return status(view, answers);
     });
 
-  host.tool('aw_plan', 'Track substantial work: goal, relative artifact (empty for source), inputs, route, criteria and matching exact bash checks (empty string for manual). Model capabilities as feature steps, prerequisites in after, shared rules in contracts. Include brief for new product terms to review; omit for clear work or a technical replan. Use newObjective for unrelated work. No secrets.',
+  const scopes=z.array(text.max(128)).max(12);
+  host.tool('aw_plan', 'Track substantial work: goal, relative artifact (empty for source), inputs, route, criteria and matching exact bash checks (empty string for manual). Model capabilities as feature steps, prerequisites in after, shared rules in contracts. Include brief for new product terms to review; omit for clear work or a technical replan. Use newObjective for unrelated work. No secrets. '+grantGuidance,
     object({ goal: text, artifact: text, inputs: list, design: text, criteria: list, checks: list,
       steps: z.array(step).optional(), contracts: z.array(contract).optional(), decisions: z.array(decision).optional(),
-      brief: brief.optional(), newObjective, intent }),
-    (ctx, { newObjective, intent, ...data }, signal) => {
+      brief: brief.optional(), newObjective, intent,
+      builders:object({read:scopes.optional(),write:scopes,create:scopes.optional()}).optional() }),
+    (ctx, { newObjective, intent, builders, ...data }, signal) => {
       const previous = current(newObjective);
+      if (intent==='deliver' && data.brief && builders) data.builders=builders;
       const view = change(ctx, 'plan', data, previous, intent);
-      if (view.planning?.state === 'proposed') return review(ctx, view, signal);
+      if (view.planning?.state === 'proposed') return review(ctx,view,signal);
       if (!host.held && view.revision !== previous?.revision) host.progressed = true;
       return status(view);
     });

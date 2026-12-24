@@ -92,12 +92,25 @@ enum State {
     Agreed,
 }
 
+// Proposal data only. Granting access always requires the host's native UI.
+#[derive(PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BuilderPaths {
+    #[serde(default)]
+    read: Vec<String>,
+    write: Vec<String>,
+    #[serde(default)]
+    create: Vec<String>,
+}
+
 #[derive(Default, Deserialize, Serialize)]
 pub(super) struct Agreement {
     pub(super) dialogue: Dialogue,
     state: State,
     #[serde(skip_serializing_if = "Option::is_none")]
     draft: Option<Box<Plan>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    builders: Option<Box<BuilderPaths>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     feedback: Option<String>,
 }
@@ -170,6 +183,7 @@ impl Agreement {
 
     pub(super) fn agree(&mut self) {
         self.state = State::Agreed;
+        self.builders = None;
         self.feedback = None;
     }
 }
@@ -185,11 +199,26 @@ impl Snapshot {
         let discussion = self.planning.as_mut().unwrap();
         discussion.state = State::Exploring;
         discussion.draft = None;
+        discussion.builders = None;
         self.revision += 1;
         self.invalidate(None);
     }
 
     pub(super) fn submit(&mut self, mut plan: Box<Plan>, root: &Path) -> Result<()> {
+        let builders = plan.builders.take();
+        if let Some(paths) = &builders {
+            if plan.brief.is_none() {
+                return Err("builder proposals require a reviewable brief".into());
+            }
+            for group in [&paths.read, &paths.write, &paths.create] {
+                if group.len() > 12 {
+                    return Err("limit builder proposals to 12 paths per operation".into());
+                }
+                for path in group {
+                    text(path, 512)?;
+                }
+            }
+        }
         let Some(agreement) = &mut self.planning else {
             if plan.brief.is_none() {
                 return self.install(*plan, root);
@@ -201,7 +230,7 @@ impl Snapshot {
                 vec![],
             )?;
             self.planning = Some(discussion);
-            return self.propose(plan, root);
+            return self.propose(plan, builders, root);
         };
         if agreement.state == State::Agreed
             && self.plan.goal == plan.goal
@@ -225,12 +254,19 @@ impl Snapshot {
             if agreement.feedback.is_some() {
                 return Err("address the developer's correction before proposing again".into());
             }
-            return Ok(());
+            if agreement.builders == builders {
+                return Ok(());
+            }
         }
-        self.propose(plan, root)
+        self.propose(plan, builders, root)
     }
 
-    fn propose(&mut self, plan: Box<Plan>, root: &Path) -> Result<()> {
+    fn propose(
+        &mut self,
+        plan: Box<Plan>,
+        builders: Option<Box<BuilderPaths>>,
+        root: &Path,
+    ) -> Result<()> {
         plan.validate(root)?;
         project(
             &plan.steps,
@@ -239,6 +275,7 @@ impl Snapshot {
         let agreement = self.planning.as_mut().unwrap();
         agreement.state = State::Proposed;
         agreement.draft = Some(plan);
+        agreement.builders = builders;
         agreement.feedback = None;
         self.revision += 1;
         self.invalidate(None);

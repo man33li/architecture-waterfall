@@ -52,7 +52,7 @@ If `CARGO_TARGET_DIR` is set, adjust `AW_BINARY` accordingly. An empty context i
 
 ## OMP
 
-Tested with OMP 19.8.11. The extension includes the Rust helper, planning forms and eight worker profiles. Main is the ninth role. Staging registers a project but **does not grant workers permission to write or run tests**.
+Tested with OMP 19.8.11. The extension includes the Rust helper, planning forms and eight worker profiles. Main is the ninth role. Rebuild the helper from this release and use Linux `flock` from util-linux for policy updates. Staging registers a project but **does not grant workers permission to write or run tests**.
 
 ### Stage and try it
 
@@ -96,13 +96,13 @@ The parent and eligible children must be user-owned with no group or other write
 
 **Models and delegation:** use [native role settings](usage.md#native-model-routing) for model and effort changes. OMP normally caps child effort at the parent's level. If appropriate, set `capEffortAtParent: false` under `task` to let the critic request XHigh under a High parent. This affects all children in that configuration. Use [operator grants](../scripts/FACTORY.md#native-omp) only when required; tests and application drivers are separate permissions. Builder tests require Linux bubblewrap.
 
-**Upgrade or roll back:** stage a new directory, review its registrations and grants, test it and replace the old entry, never append a second release. Keep the previous directory until its workers finish. To undo, restore the old entry or remove only the new one, then reopen the session.
+**Upgrade or roll back:** with policy changes paused, run `node scripts/omp/stage.mjs --upgrade "$OLD_PACKAGE" "$AW_BINARY" "$NEW_PACKAGE"` from the new checkout. This copies registrations, exclusions and standing grants into a fresh package without reauthorizing replaced directories. Verify the `projects/` directories still match immediately before switching. Keep profile settings and replace only the old extension entry. Never load both. If rolling back, reconcile current grants and revocations first; an old snapshot may predate a revocation.
 
 ## Pi
 
 **Stock Pi:** use the [portable skill](manual-install.md) and invoke `/skill:architecture-waterfall`. The native overlay is not a self-contained Pi package. A stock install cannot be converted by pointing `pi -e` at `scripts/pi/`.
 
-**Existing native Waterfall:** resolve the existing loader's target to identify the active release. This migration adds [adaptive swarms](usage.md#adaptive-swarms) and native role selection to a compatible **Pi 1.11.0 efficiency, Code Mode, 641e8c81f8 routing or 6b9d4720ad native release** with its existing managed install, `pi-subagents` 0.91.0 and profiles. Keep custom loader logic; change only the import path. For earlier bases see [Pi staging and verification](../scripts/FACTORY.md#pi-staging-and-verification). Do not bypass compatibility checks.
+**Existing native Waterfall:** resolve the existing loader's target to identify the active release. This migration adds [project builder approval](usage.md#control-delegated-work) to a compatible **Pi 1.11.0 efficiency, Code Mode, 641e8c81f8 routing, 6b9d4720ad native or c5feed0b02 swarm release** with its managed install, `pi-subagents` 0.91.0 and profiles. Keep the existing workflow lane registry and custom loader logic; change only the import path. For earlier bases see [Pi staging and verification](../scripts/FACTORY.md#pi-staging-and-verification). Do not bypass compatibility checks.
 
 ```sh
 cd "$SOURCE"
@@ -113,10 +113,14 @@ node scripts/pi/stage.mjs --codemode "$ACTIVE_RELEASE" "$AW_BINARY" "$DEST"
 python3 -B tests/pi/codemode_trial.py
 python3 -B tests/pi/routing_trial.py
 python3 -B tests/pi/swarm_trial.py
+python3 -B tests/pi/grants_trial.py
 node tests/pi/boundaries.mjs
+node scripts/pi/profiles.mjs "$HOME/.pi/agent/agents" "$DEST/updated-profiles"
 ```
 
 The trials use disposable state and stage their own test copies. Check the exact `DEST` separately before cutover. `--upgrade` alone is a guidance update, not this migration.
+
+For the [engineering workbench](../scripts/FACTORY.md#engineering-access), rebuild the helper and review the eight files under `updated-profiles`. The profile command writes a new directory, preserving model and effort choices. Back up and replace only the corresponding user profiles at cutover, adding `aw_work` to their tool lists. Restore the profiles together with the loader on rollback. Never grant the tool to unrelated profiles. OMP stages its own role profiles automatically. Existing builder grants remain separate from engineering execution.
 
 1. Back up the existing loader and settings outside discovery. Keep the old release. Wait for incompatible workers to finish; don't delete reservations.
 2. Switch the **single** existing loader atomically to the new `extension.mjs`. For a loader that re-exports a default function, its content is `export { default } from "/absolute/path/to/new-release/extension.mjs";`. Preserve any other required host setup.

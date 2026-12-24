@@ -52,6 +52,8 @@ For collaborative planning, a trusted host sends `op:discuss` with `topic` and `
 
 ## Sharing without competing writes
 
+For a reviewed implementation brief include `intent:"deliver"` and, for example, `builders:{"read":["specs/format.txt"],"write":["src/export/"],"create":["src/export/"]}` in `aw_plan`. Use up to 12 paths per operation. A trailing `/` includes descendants. The same native review offers **Agree and save project builder access** only for additional paths. Ordinary agreement changes no permissions. Use `intent:"plan"` for planning only. Deferring, revision conflicts, pausing or revoking builders never adds rights. Reuse existing grants on future plans and direct tasks. No new commands or test authority are inferred from plan checks. Inspect and revoke via [native controls](../docs/usage.md#control-delegated-work).
+
 Maintain a single source checkout for coordination, with private worker copies. Use a shared contract ID across all affected assignments. The orchestrator supplies the invariant and paths once in the plan. Pi derives the claims from actual granted files before publishing each builder. Several readers may share an immutable file or consume a contract, but any writer needs exclusivity. Changing a contract excludes simultaneous readers and writers even in different files. Parallel work on unrelated resources proceeds. A returned patch with source drift is not safe to apply automatically.
 
 `aw swarm` takes JSON on stdin for trusted host adapters. `acquire` takes `run,worker,read,write,uses,defines` (the latter two are contract IDs). Project-wide file and contract claims are one SQLite transaction, not separate check-then-write steps. No partial reservations on conflict. A token belongs to one reservation; persist a private random 32-byte lowercase hex `token` before acquiring if crash recovery is needed. `status` takes `run`, `reservations` lists active ownership without secrets. `probe` tests a proposed set but is not a lock. `publish` takes `run,worker,token,path,text`; `inbox` and `release` take `run,worker,token`. Publish only bounded untrusted observations. Never let worker prompts choose identities, tokens or recipients. Never expire a live writer on elapsed time alone.
@@ -61,6 +63,44 @@ The Pi bridge shares compact signals between active builders in the same session
 Pi's ordinary `edit` and `write` tools hold a reservation through the operation. Concurrent plans at the same root use the same contract index. File membership is derived transactionally even for a different session; use stable IDs and update obsolete mappings by revising the owning plan. A missing helper with no live registry participants permits ordinary inline work, not an uncoordinated new builder.
 
 This is cooperative concurrency control, **not OS-wide locking**. Unmanaged shells, editors, other registry roots and processes outside this adapter do not participate. Keep one canonical checkout and state location. Never route around a conflict. Unlisted dependencies or business rules cannot be inferred; exercise the integrated behavior even after a clean merge. Keep the private SQLite state (next to the field guide) and lane registry outside the checkout. Same-user processes and installed extensions are trusted. State is local and unencrypted.
+
+## Engineering access
+
+The host applies these extra permissions separately from the standing edit grant. Without them, private builders can still read, search, edit and use previously assigned tests. No approved compiler, language server, network request or shared source channel is inferred from project trust. A tester also needs its current application assignment. Main, builders, reviewers and testers may receive fixed engineering commands. Other roles can receive navigation and shared sources, not commands. Only main controls dispatch, integrates and maintains durable memory.
+
+For each desired host, an **operator** can supply a reviewed owner-only JSON file (0600, outside the project and `/usr`). Do not run this setup on the strength of a model suggestion. Use the canonical project root and include only appropriate sources. Each `approve` replaces that host's engineering policy, not the existing builder grant. Example for a small TypeScript project:
+
+```json
+{
+  "root": "/srv/projects/example",
+  "roles": {
+    "main": {"read":["src/"]},
+    "scout": {"read":["src/"]},
+    "builder": {
+      "read":["src/"],
+      "language":{"protocol":"tsserver","argv":["/usr/bin/tsserver","--disableAutomaticTypingAcquisition"]},
+      "commands":{"compile":{"kind":"build","argv":["/usr/bin/tsc","--noEmit","src/app.ts"],"seconds":60}}
+    },
+    "reviewer": {
+      "read":["src/"],
+      "commands":{"compile":{"kind":"build","argv":["/usr/bin/tsc","--noEmit","src/app.ts"],"seconds":60}}
+    }
+  }
+}
+```
+
+```sh
+node scripts/workbench/policy.mjs approve omp "$PROJECT" "$PRIVATE_POLICY"
+node scripts/workbench/policy.mjs approve pi "$PROJECT" "$PRIVATE_POLICY"
+```
+
+Use `revoke omp "$PROJECT"` or `revoke pi "$PROJECT"` instead of `approve …` to withdraw engineering access. These settings live outside releases in the host user's private state directory. Keep the same `XDG_STATE_HOME`. A directory replacement or grant change invalidates previous assignments' engineering rights. Revocation suppresses in-flight results, not an immediate process kill. Use native cancellation for that. The operator, main and installed extensions remain trusted; this is not protection against same-user shell access.
+
+- Roles: `main`, `architect`, `scout`, `researcher`, `critic`, `builder`, `complex-builder`, `reviewer`, `tester`. Each has its own entry. A `read` list defines that role's workbench inputs; it does not change native read-only tools. Only share files suitable for every recipient. Worker posts are location and kind, not raw text. Main can add a short nonsecret note; the session board is local, unencrypted and bounded. Matching excerpts are re-read from the authorized file. Host, project and parent session must match. For durable decisions use the existing project guide.
+- Main assigns exact writes and creates. Supply directory prefixes in OMP `aw_scope` read or Pi `options.builderLane.files`. `discovery:"tree"` selects eligible source text beneath those prefixes; `discovery:"imports"` follows literal local JS/TS imports, require calls and quoted includes from entry files. It is not a build-system resolver. Supply manifests and generated inputs explicitly. Keep each isolated snapshot within 256 files, 1 MiB per text file and 16 MiB of initial inputs. Oversized sets fail before dispatch; narrow the subtree rather than silently dropping dependencies. Shared readers and exclusive writers still reserve exact files and business contracts.
+- On both hosts add `commands:["compile"]` to the builder assignment. A command must be both approved for the role and assigned by main. Existing `tests` are separate. Use `aw_work` with `op:"scope"`, `search`, `read`, `edit`, `share`, `memory`, `diagnostics`, `definition`, `references`, `run`, `log` or `document`. Positions are one-based, columns in UTF-16. An edit matches one exact literal. No free-form process arguments. Supply an approved `build`, `test` or `debug` recipe by ID. For a generic stdio language server use `protocol:"lsp"` plus `languageId` and fixed `argv`. Optional `documents` maps IDs to fixed public HTTPS text URLs without credentials, queries or redirects (not scout or tester). The host fetches those resources; the build sandbox has no network.
+- Linux engineering commands require a systemd user manager, bubblewrap, prlimit and approved system executables in `/usr/bin`. Scope limits are 64 tasks and 2 GiB per command. Fixed timeouts are 1–900 seconds, bounded further by the native task lifetime. Language queries get 30 seconds. System binaries, libraries, includes and Node modules are read-only. For additional required runtime modules use `assets`, e.g. `["/usr/share/cmake-4.3"]` for that version. Use only trusted runtime directories, never a checkout. Build into `/tmp` in the sandbox, not the frozen `/work` snapshot. Scratch space scales with input bytes. Output is limited to 1 MiB; long results show a preview and builders can read the latest full private log by ID. No fallback to a host shell. Only the normal integrated verification paths can earn acceptance.
+- To exercise the controlled workload with installed TypeScript tools, run `node --test tests/workbench.mjs` (also requires CMake), `python3 -B tests/omp/engineering_trial.py` and `python3 -B tests/pi/engineering_trial.py` with the helper and Pi base below. The paired trials measure wall time, repeated literal searches, check setup and the offline `o200k_base` size of serialized worker messages and schemas, not provider billing or model quality.
 
 ## Native OMP
 
@@ -123,6 +163,7 @@ export AW_BINARY="$PWD/scripts/target/release/aw"
 python3 -B tests/omp/automatic.py
 python3 -B tests/omp/routing.py
 python3 -B tests/omp/journey.py
+python3 -B tests/omp/grants.py
 python3 -B tests/omp/workers.py
 node --test tests/fanout.mjs
 python3 -B tests/omp/swarm.py
@@ -133,7 +174,7 @@ The transport uses the real standalone `omp`, disposable homes and a loopback mo
 
 ## Pi staging and verification
 
-For the **adaptive swarm update** to a compatible Pi 1.11.0 efficiency, Code Mode, 641e8c81f8 routing or 6b9d4720ad native release, resolve the current loader's release directory as `ACTIVE_RELEASE`. From this source checkout, set `DEST` to a fresh private sibling path outside discovery. Use the existing profile, not a second workflow. Build, stage and exercise against disposable state:
+For the **project approval update** to a compatible Pi 1.11.0 efficiency, Code Mode, 641e8c81f8 routing, 6b9d4720ad native or c5feed0b02 swarm release, resolve the current loader's release directory as `ACTIVE_RELEASE`. From this source checkout, set `DEST` to a fresh private sibling path outside discovery. Use the existing profile, not a second workflow. Build, stage and exercise against disposable state:
 
 ```sh
 cargo build --locked --release --manifest-path scripts/Cargo.toml
@@ -142,6 +183,7 @@ node scripts/pi/stage.mjs --codemode "$ACTIVE_RELEASE" "$AW_BINARY" "$DEST"
 python3 -B tests/pi/codemode_trial.py
 python3 -B tests/pi/routing_trial.py
 python3 -B tests/pi/swarm_trial.py
+python3 -B tests/pi/grants_trial.py
 node tests/pi/boundaries.mjs
 ```
 

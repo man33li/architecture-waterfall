@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 
 from journey_trial import CHECK, PACKAGE, PLAN, SOURCE, STATUS, SYNTAX, Provider, TrialServer, run, text
+from worker_trial import PACKAGE as SUBAGENTS
 
 
 IDEA = 'Help me plan a greeting utility. Also fix the separate help text.'
@@ -43,7 +44,9 @@ def planning(project):
     assert ready['answers'] == [{'id':'name','answer':'Positional argument'}] and ready['open'] == 0, ready
     change = json.loads((yield 'aw_plan', {**PLAN, 'brief':BRIEF}))
     assert change['correction'] == CORRECTION and change['phase'] == 'Plan', change
-    agreed = json.loads((yield 'aw_plan', {**PLAN, 'brief':{**BRIEF,'avoid':['Color escapes']}}))
+    agreed = json.loads((yield 'aw_plan', {**PLAN, 'brief':{**BRIEF,'avoid':['Color escapes']},
+        'intent':'deliver','builders':{'write':['src/'],'create':['src/']}}))
+    assert 'saved' in agreed['builders'],agreed
     assert agreed['planning'] == 'agreed' and agreed['phase'] == 'Build' and not agreed['passed'], agreed
     assert not (project/'greet.sh').exists()
     messages = yield AGREED
@@ -80,8 +83,8 @@ def keyboard(enter, expect, press):
     press(b'\r')
     expect('What should change in this brief?')
     enter(CORRECTION)
-    expect('Avoid: Color escapes', 'Agree to these product terms')
-    press(b'\x1b[B\r')
+    expect('Avoid: Color escapes', 'Agree to these product terms','Agree and save project builder access','src/','future sessions')
+    press(b'\x1b[B\x1b[B\r')
     expect(AGREED)
     enter('/aw-records')
     expect('Product discussion', 'Person at the terminal', 'Color escapes')
@@ -91,7 +94,14 @@ def keyboard(enter, expect, press):
     expect('Proven', 'Greet Ada by name')
 
 
+def setup(root,env):
+    (root/'lanes').mkdir(mode=0o700)
+    package=Path(env['PI_CODING_AGENT_DIR'])/'npm/node_modules/pi-subagents'
+    package.parent.mkdir(parents=True)
+    package.symlink_to(SUBAGENTS,target_is_directory=True)
+
+
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory(prefix='aw-plan-') as tmp, TrialServer(('127.0.0.1', 0), Provider) as fixture:
-        run(Path(tmp).resolve(), fixture, planning, keyboard)
+        run(Path(tmp).resolve(),fixture,planning,keyboard,setup)
     print('Pi PTY: ready choices, typed answer, defer and independent edit, correction, agreed brief, fresh delivery and actual packaged greeting passed.')

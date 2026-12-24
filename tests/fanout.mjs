@@ -80,6 +80,19 @@ test('interrupted dispatch holds capacity until retirement and never passes its 
   assert.equal(resumed.control(ctx,{op:'close'}).active,0);
 });
 
+test('heavy check limit does not starve light jobs or unlock a dependent early',()=>{
+  const ctx={sessionManager:{getSessionId:()=>'session',getEntries:()=>[]}};
+  const pool=fanout({appendEntry(){}},{enabled:()=>true,binding:()=>1,check:()=>{},heavySlots:()=>1});
+  const jobs=[job('A',{heavy:true}),job('B',{heavy:true}),job('Light'),job('Join',{after:['A','B']})];
+  const {ready}=pool.control(ctx,{op:'start',size:'large',jobs});
+  assert.deepEqual(ready.map(j=>j.name),['A','Light']);
+  pool.reserve(ctx,'run',ready);
+  pool.launched('run',[{id:'native'},{success:true}]);
+  assert.deepEqual(pool.control(ctx,{op:'status'}).ready,[]);
+  pool.complete('native',true);
+  assert.deepEqual(pool.control(ctx,{op:'accept',name:'A'}).ready.map(j=>j.name),['B']);
+});
+
 test('verification lead cannot request writers, recursion, secret grants or foreign dependencies',()=>{
   for (const leaf of [job('Write',{role:'builder'}),job('Again',{lead:true,role:'reviewer'}),job('Foreign',{after:['Other']}),job('Extra',{model:'unapproved'})]) {
     const {pool,ctx,control}=fixture();

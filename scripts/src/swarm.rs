@@ -36,7 +36,14 @@ CREATE TABLE IF NOT EXISTS swarm_contracts (
     run TEXT NOT NULL, id TEXT NOT NULL, path TEXT NOT NULL, rule_hash BLOB NOT NULL,
     PRIMARY KEY (run,id,path)
 ) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS swarm_membership ON swarm_contracts(path,id);";
+CREATE INDEX IF NOT EXISTS swarm_membership ON swarm_contracts(path,id);
+CREATE TABLE IF NOT EXISTS swarm_findings (
+    seq INTEGER PRIMARY KEY, run TEXT NOT NULL, role TEXT NOT NULL,
+    path TEXT NOT NULL, line INTEGER NOT NULL, kind TEXT NOT NULL,
+    note TEXT NOT NULL, fingerprint BLOB NOT NULL,
+    UNIQUE(run,role,path,line,kind)
+);
+CREATE INDEX IF NOT EXISTS swarm_recent ON swarm_findings(run,seq);";
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
@@ -74,6 +81,19 @@ enum Request {
         run: String,
         worker: String,
         token: String,
+    },
+    Find {
+        run: String,
+        role: String,
+        path: String,
+        line: usize,
+        kind: String,
+        note: String,
+        version: String,
+    },
+    Board {
+        run: String,
+        files: Vec<String>,
     },
     Release {
         run: String,
@@ -559,6 +579,66 @@ fn inbox(db: &Connection, root: &Path, run: &str, key: &str) -> Result<Value> {
     Ok(result)
 }
 
+fn source_version(file: &File) -> Result<String> {
+    let s = file.metadata()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Ok(format!(
+            "{}:{}:{}:{}",
+            s.dev(),
+            s.ino(),
+            s.ctime(),
+            s.ctime_nsec()
+        ))
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(format!("{:?}:{}", s.modified()?, s.len()))
+    }
+}
+
+// Session findings survive a handoff, unlike the live reader-to-reader inbox.
+// Only main can supply prose. Workers share typed source locations, not payloads.
+fn board(db: &Connection, root: &Path, run: &str, files: Vec<String>) -> Result<Value> {
+    id(run)?;
+    let allowed = grants(files, vec![])?;
+    let mut query = db.prepare(
+        "SELECT role,path,line,kind,note,fingerprint FROM swarm_findings
+         WHERE run=? ORDER BY seq DESC",
+    )?;
+    let mut rows = query.query([run])?;
+    let mut out = Vec::new();
+    let mut versions = HashMap::new();
+    while let Some(row) = rows.next()? {
+        let path = row.get_ref(1)?.as_str()?;
+        if !allowed.contains_key(path) {
+            continue;
+        }
+        if !versions.contains_key(path) {
+            let current = open(root, path).ok().flatten().and_then(|f| {
+                let version = source_version(&f).ok()?;
+                Some((version, fingerprint(f).ok()?))
+            });
+            versions.insert(path.to_owned(), current);
+        }
+        let Some((version, hash)) = &versions[path] else {
+            continue;
+        };
+        if *hash == row.get::<_, Digest>(5)? {
+            out.push(json!({
+                "role":row.get_ref(0)?.as_str()?, "path":path, "version":version,
+                "line":row.get::<_,usize>(2)?, "kind":row.get_ref(3)?.as_str()?,
+                "note":row.get_ref(4)?.as_str()?
+            }));
+            if out.len() == 24 {
+                break;
+            }
+        }
+    }
+    Ok(json!({"findings":out}))
+}
+
 #[derive(Default, Serialize)]
 struct Worker {
     worker: String,
@@ -631,6 +711,7 @@ pub(crate) fn run(root: &Path, db: &mut Connection, request: Value) -> Result<Va
     let behavior = match request {
         Request::Acquire { .. }
         | Request::Publish { .. }
+        | Request::Find { .. }
         | Request::Release { .. }
         | Request::Cancel { .. } => TransactionBehavior::Immediate,
         _ => TransactionBehavior::Deferred,
@@ -697,6 +778,46 @@ pub(crate) fn run(root: &Path, db: &mut Connection, request: Value) -> Result<Va
             let published = publish(&tx, root, &key, &path, &text)?;
             json!({"ok":true, "published":published})
         }
+        Request::Find {
+            run,
+            role,
+            path,
+            line,
+            kind,
+            note,
+            version,
+        } => {
+            id(&run)?;
+            id(&role)?;
+            id(&kind)?;
+            if !(1..=1_048_576).contains(&line)
+                || (role != "main" && !note.is_empty())
+                || note.len() > 512
+                || note.chars().any(char::is_control)
+            {
+                return Err("invalid shared finding".into());
+            }
+            let file = open(root, &path)?.ok_or("missing evidence")?;
+            if version != source_version(&file)? {
+                return Err("finding source changed before publication".into());
+            }
+            let hash = fingerprint(file)?;
+            if source_version(&open(root, &path)?.ok_or("missing evidence")?)? != version {
+                return Err("finding source changed during publication".into());
+            }
+            tx.execute(
+                "INSERT OR REPLACE INTO swarm_findings(run,role,path,line,kind,note,fingerprint)
+                 VALUES(?,?,?,?,?,?,?)",
+                params![run, role, path, line, kind, note, hash],
+            )?;
+            tx.execute(
+                "DELETE FROM swarm_findings WHERE seq <=
+                 (SELECT seq FROM swarm_findings ORDER BY seq DESC LIMIT 1 OFFSET 2048)",
+                [],
+            )?;
+            json!({"posted":true})
+        }
+        Request::Board { run, files } => board(&tx, root, &run, files)?,
         Request::Inbox { run, worker, token } => {
             let key = authorize(&tx, &run, &worker, &token)?;
             inbox(&tx, root, &run, &key)?

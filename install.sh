@@ -17,7 +17,7 @@ if ! mkdir "$dest"; then
     exit 1
 fi
 mkdir "$dest/scripts"
-for item in Cargo.toml Cargo.lock USAGE.md FACTORY.md PLANNING.md capabilities.mjs capabilities.d.mts routing.mjs fanout.mjs src tests benches pi omp; do
+for item in Cargo.toml Cargo.lock USAGE.md FACTORY.md PLANNING.md capabilities.mjs capabilities.d.mts routing.mjs fanout.mjs grants.mjs workbench src tests benches pi omp; do
     cp -R "$src/scripts/$item" "$dest/scripts/"
 done
 # Discovery begins only after the helper sources have been copied.

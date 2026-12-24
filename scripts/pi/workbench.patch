@@ -1,0 +1,97 @@
+--- a/native-host.mjs
++++ b/native-host.mjs
+@@ -1,2 +1,4 @@
+ import fs from 'node:fs';
++import { piRoles } from './factory/roles.mjs';
++import { rightsFor } from './factory/workbench/policy.mjs';
+ import os from 'node:os';
+@@ -18,1 +19,1 @@
+-function useFreshProfile(call, bindings) {
++function fresh(call, bindings) {
+@@ -81,1 +82,1 @@
+-        allowedAgents: [...readers, ...builderProfiles, testerAgent], allowedTools: [...readTools, ...builderTools, testerTool],
++        allowedAgents: [...readers, ...builderProfiles, testerAgent], allowedTools: [...readTools, ...builderTools, testerTool, 'aw_work'],
+@@ -115,2 +116,7 @@
+     if (p.context !== undefined && p.context !== 'fresh') return fail('Use fresh context. Scoped workers cannot inherit the parent conversation.');
++    function useFreshProfile(call, bindings) {
++      const root=fs.realpathSync(ctx.cwd);
++      fresh(call,{...bindings,'waterfall-work/1':{role:piRoles[call.agent],root,cwd:fs.realpathSync(call.cwd ?? root),
++        session:ctx.sessionManager.getSessionId()}});
++    }
+     let setRoute;
+@@ -128,2 +134,7 @@
+-          p.cwd = reserved = prepareProjectLane(ctx.cwd, p.options.builderLane);
++          const {commands=[],...request}=p.options.builderLane;
++          requireThat(Array.isArray(commands) && commands.length<=16 && commands.every(c=>typeof c==='string' && /^[A-Za-z][A-Za-z0-9_.-]{0,47}$/.test(c)), 'invalid engineering commands');
++          p.cwd = reserved = prepareProjectLane(ctx.cwd, request);
++          const generation=rightsFor(fs.realpathSync(ctx.cwd),'pi',piRoles[p.agent])?.generation;
++          if (generation) newPrivate(path.dirname(reserved),'engineering.json',JSON.stringify({generation,commands}));
++          if (commands.length) p.task += `\nAssigned engineering commands: ${commands.join(', ')}`;
+         }
+--- a/builder/child.mjs
++++ b/builder/child.mjs
+@@ -2,2 +2,3 @@
+ import { runCheck } from './sandbox.mjs';
++import { registerWorkbench } from '../factory/workbench/pi.mjs';
+ import { signalWorker } from '../factory/coordination.mjs';
+@@ -9,2 +10,3 @@
+ export default function builderChild(pi) {
++  registerWorkbench(pi,authorized);
+   let owner, shuttingDown = false;
+@@ -21,1 +23,1 @@
+-    const tools = pi.getActiveTools();
++    const tools = pi.getActiveTools().filter(name=>name!=='aw_work');
+--- a/child-policy.mjs
++++ b/child-policy.mjs
+@@ -35,2 +35,3 @@
+       const cwd = fs.realpathSync(ctx.cwd), registry = registryPath();
++      if (event.toolName==='aw_work' && bindings['waterfall-work/1']?.cwd===cwd) return;
+       if (isTester) {
+--- a/tester/child.mjs
++++ b/tester/child.mjs
+@@ -105,1 +105,1 @@
+-      const tools = pi.getActiveTools();
++      const tools = pi.getActiveTools().filter(name=>name!=='aw_work');
+--- a/builder/lane.mjs
++++ b/builder/lane.mjs
+@@ -7,1 +7,1 @@
+-export const MAX_TEXT = 128 * 1024;
++export const MAX_TEXT = 1024 * 1024;
+@@ -114,1 +114,1 @@
+-  stringList(s.files, 64); stringList(s.write, 64); s.files.forEach(relFile);
++  stringList(s.files, 256); stringList(s.write, 64); s.files.forEach(relFile);
+@@ -171,2 +171,3 @@
+       const initial = Object.create(null);
++      let total=0;
+       for (const f of spec.files) {
+@@ -177,2 +178,3 @@
+         const { bytes, digest } = input;
++        requireThat((total+=bytes.length)<=16*1024*1024, 'Narrow worker inputs to 16 MiB');
+         requireThat(!Object.hasOwn(fixed, f) || fixed[f] === digest, `approved test input changed: ${f}`);
+--- a/builder/project-policy.mjs
++++ b/builder/project-policy.mjs
+@@ -1,2 +1,3 @@
+ import fs from 'node:fs';
++import { expand } from '../factory/workbench/source.mjs';
+ import path from 'node:path';
+@@ -152,1 +153,1 @@
+-    'Per lane: at most 64 text files, 128 KiB each. Tests: 8 seconds, no host HOME, network, devices, installation, or deployment. Diff only; main must integrate and verify.',
++    'Per lane: up to 256 files (64 writes), 1 MiB each, 16 MiB inputs. Legacy checks: 8 seconds, no host HOME, network, devices, installation, or deployment. Separate engineering permissions required for compilers. Diff only; main must integrate and verify.',
+@@ -160,1 +161,1 @@
+-  requireThat(unique(write, 64) && write.length && unique(read, 64) && unique(create, 64) && unique(tests, 16), 'invalid lane scopes');
++  requireThat(unique(write, 64) && write.length && unique(read, 256) && unique(create, 64) && unique(tests, 16), 'invalid lane scopes');
+@@ -167,1 +168,1 @@
+-  requireThat(files.length <= 64 && files.every(file => allowed(safeFile(file), [...record.read, ...record.write])), 'requested read is outside the approved project policy');
++  requireThat(files.length <= 256 && files.every(file => allowed(safeFile(file), [...record.read, ...record.write])), 'requested read is outside the approved project policy');
+@@ -176,3 +177,10 @@
+ export function prepareProjectLane(cwd, request) {
+-  const record = policyFor(cwd), { spec, fixed } = derived(record, request);
++  const record = policyFor(cwd);
++  const {discovery, ...args}=request;
++  if (args.files?.some(file=>file.endsWith('/'))) {
++    const exact=args.files.filter(file=>!file.endsWith('/'));
++    derived(record,{...args,files:exact});
++    args.files=expand(record.source,args.files,args.write,[...record.read,...record.write],discovery);
++  }
++  const { spec, fixed } = derived(record, args);
+   const copy = prepareSpec(spec, fixed, `project-v1:${record.generation}`);

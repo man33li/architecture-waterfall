@@ -3,7 +3,7 @@ import json
 import re
 import threading
 from host import Host,call,text
-from journey import Script,messages,tools,grant,cli,response
+from journey import Script,messages,tools,cli,response
 
 
 class Swarm(Script):
@@ -36,12 +36,16 @@ def task(rows):
 
 def run():
     team=Swarm()
-    with Host(team,configured=True) as h:
+    def approve(event):
+        assert event['method']=='form' and 'value="grant"' in event['html'] and 'title' in event['html']
+        return {'data':{'decision':'grant'}}
+    with Host(team,answer=approve,configured=True) as h:
         (h.root/'title').write_text('Old title')
-        grant(h,{'builders':{'read':[],'write':['title'],'create':[]}})
         with h.rpc() as rpc:
             def control(op,**fields): return json.loads(team.tool(rpc,'aw_swarm',dict(op=op,**fields)))
-            plan=json.loads(team.tool(rpc,'aw_plan',dict(goal='Ship title',artifact='title',inputs=[],design='Use text',criteria=['User sees title'],checks=[''])))
+            plan=json.loads(team.tool(rpc,'aw_plan',dict(goal='Ship title',artifact='title',inputs=[],design='Use text',
+              criteria=['User sees title'],checks=[''],brief={'journey':'Read the title'},intent='deliver',builders={'write':['title']})))
+            assert 'saved' in plan['builders']
             start=control('start',size='large',limit=2,jobs=[dict(name='Core',role='architect',lead=True,task='Split implementation'),
               dict(name='Quality',role='reviewer',lead=True,task='Split verification'),dict(name='Join',role='scout',task='Check title',after=['Core','Quality'])])
             assert start['limit']==2 and len(start['ready'])==2,start
@@ -80,7 +84,8 @@ def run():
             queued=control('start',size='small',jobs=[dict(name='Superseded',role='scout',task='Old plan')])
             def replan(req):
                 if team.queue:
-                    cli(h,'flow',data=dict(op='plan',run=plan['run'],goal='Revised title',artifact='title',inputs=[],
+                    cli(h,'flow',data=dict(op='plan',run=plan['run'],expectedRevision=plan['revision'],
+                        goal='Revised title',artifact='title',inputs=[],brief={'journey':'Read the revised title'},
                         design='Revised',criteria=['Updated title'],checks=['']))
                 return team(req)
             h.respond=replan

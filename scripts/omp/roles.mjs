@@ -1,6 +1,6 @@
-const reads = ['read','grep','glob'];
-const build = ['aw_read','aw_write','aw_test'];
-const tester = ['aw_observe','aw_verdict'];
+const reads = ['read','grep','glob','aw_work'];
+const build = ['aw_read','aw_write','aw_test','aw_work'];
+const tester = ['aw_observe','aw_verdict','aw_work'];
 
 export const roles = {
   'aw-architect':[reads, 'Plan the real entry point, ownership, API boundaries, workload and recovery. When assigned a swarm branch return the requested AW_SPLIT leaf proposals to main. Do not implement.'],

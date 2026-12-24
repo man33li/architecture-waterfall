@@ -45,11 +45,30 @@ const native = {
   'factory/routing.mjs':'7aea7ee0d70629674681407041c2b1b1e5ee24a3fd3e460203badfce107d31d4',
 };
 
+const swarm = {
+  ...native,
+  'factory/monitor.mjs':'cf7c9e844f366d1f68472f64b1932aef758c66601336ae116e7f81a0d86f16f8',
+  'factory/fanout.mjs':'9024ed2390affd469069d3db6a859bd2dd004bbcf7df96ce8ede21daace467c6',
+  'factory/swarm.mjs':'eb2adaa0eb037041822098927bbf6a8c4c6c441bd2e16eb8421816295903b351',
+};
+
+const approval = {
+  ...swarm,
+  'extension.mjs':'60d0ba4db4338c4c70f62dcb21e9ea10a1df4381352460ed3523836209e21a0c',
+  'native-host.mjs':'7ecf947440243e37ac08d2ed6b67d16384d441785f83d67412041f92498983a1',
+  'factory/monitor.mjs':'ab7995ca1c5ef77d2f3b4cbbd5815d89bf65cc10d5d58df221bcf82d0f0d092b',
+  'factory/dialogue.mjs':'1f40220cc4f773811b01dcda5f9e194b20cb2c904689abb9fb093b2138e6c876',
+  'factory/grants.mjs':'6ec1fc1af68cb86685489f5dee6bbf06f0deb1973d95e163d2e3535902d6f3be',
+  'builder/project-policy.mjs':'c5fc71714781a9635e837b2a393a5199517455fb76d0c1aaec01eaad8eb66595',
+};
+
 export function checkRoles(root, codemode) {
   const prior = fs.existsSync(path.join(root, 'factory/capabilities.mjs'));
   const routing = fs.existsSync(path.join(root,'factory/routing.mjs'));
   const nativeRoles = fs.existsSync(path.join(root,'factory/roles.mjs'));
-  const expectedFiles = !codemode ? roles : nativeRoles ? native : routing ? routed : prior ? codeMode : efficiency;
+  const nativeBase = fs.existsSync(path.join(root,'factory/grants.mjs')) ? approval :
+    fs.existsSync(path.join(root,'factory/swarm.mjs')) ? swarm : native;
+  const expectedFiles = !codemode ? roles : nativeRoles ? nativeBase : routing ? routed : prior ? codeMode : efficiency;
   for (const [file, expected] of Object.entries(expectedFiles)) {
     const bytes = fs.readFileSync(path.join(root, file));
     if (createHash('sha256').update(bytes).digest('hex') !== expected)
@@ -68,5 +87,5 @@ export function checkRoles(root, codemode) {
   const bridge = fs.readFileSync(path.join(root, 'factory/pi-path-api.mjs'), 'utf8');
   if (bridge !== `export { readCandidates, resolveToCwd } from ${JSON.stringify(api)};\n`)
     throw Error('Unexpected Pi path API bridge in roles release');
-  return nativeRoles ? 'native' : routing ? 'routed' : 'legacy';
+  return expectedFiles===approval ? 'approval' : nativeRoles ? 'native' : routing ? 'routed' : 'legacy';
 }

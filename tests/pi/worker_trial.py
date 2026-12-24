@@ -69,7 +69,7 @@ class Fixture:
                 return pending
             return None
 
-        require(tools == {'builder_read', 'builder_write', 'builder_test'}, 'expanded builder tool profile')
+        require(tools == {'builder_read', 'builder_write', 'builder_test','aw_work'}, 'expanded builder tool profile')
         worker, = [name for name in OUTPUTS if any(
             m['role'] == 'user' and f'trial-child:{name}:' in text(m) for m in messages)]
         path, proposal = OUTPUTS[worker]
@@ -186,6 +186,9 @@ class RPC:
             raise event
         if event['type'] == 'response' and not event['success']:
             raise AssertionError(f"RPC rejected {label}: {event.get('error')}")
+        if event['type'] == 'extension_ui_request' and event['method'] == 'select':
+            reply = self.fixture.select(event)
+            self.send(type='extension_ui_response', id=event['id'], **reply)
         if event['type'] == 'extension_ui_request' and event['method'] == 'confirm':
             require(approving and not self.approved and str(self.repo) in event['message'] and
                     'src/' in event['message'] and 'no host HOME' in event['message'], 'unexpected approval')
@@ -315,6 +318,9 @@ def configure(root, port):
         profile, count = re.subn(r'^model: [^/]+/', 'model: fixture/', src.read_text(), flags=re.M)
         require(count == 1, 'could not isolate agent model')
         (agent/'agents'/file).write_text(profile)
+    subprocess.run(['node',STAGE.with_name('profiles.mjs'),agent/'agents',root/'upgraded'],env=env,check=True)
+    for updated in (root/'upgraded').glob('*.md'):
+        updated.replace(agent/'agents'/updated.name)
     (agent / 'extensions/subagent').mkdir()
     (agent / 'extensions/subagent/config.json').write_text(json.dumps({'defaultSubagentContext': 'fork'}))
     (agent / 'settings.json').write_text(json.dumps({'compaction': {'enabled': False}, 'defaultThinkingLevel': 'high',
@@ -344,7 +350,7 @@ def reap_detached():
             os.waitpid(pid, 0)
 
 
-def main(fixture=Fixture, scenario=exercise, prepare=None):
+def main(fixture=Fixture, scenario=exercise, prepare=None, restart=None):
     if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0):  # PR_SET_CHILD_SUBREAPER
         raise OSError(ctypes.get_errno(), 'cannot supervise detached Pi runners')
     with tempfile.TemporaryDirectory(prefix='aw-workers-', dir='/tmp') as tmp, \
@@ -356,18 +362,21 @@ def main(fixture=Fixture, scenario=exercise, prepare=None):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            proc = subprocess.Popen(cmd, env=env, cwd=repo, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                    text=True, start_new_session=True)
-            try:
-                scenario(RPC(proc, server.fixture, repo), lanes)
-            finally:
-                server.fixture.release.set()
-                proc.stdin.close()
+            for exercise_session in ([scenario,restart] if restart else [scenario]):
+                if exercise_session is restart:
+                    server.fixture=fixture()
+                proc = subprocess.Popen(cmd, env=env, cwd=repo, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        text=True, start_new_session=True)
                 try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait()
+                    exercise_session(RPC(proc, server.fixture, repo), lanes)
+                finally:
+                    server.fixture.release.set()
+                    proc.stdin.close()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
         finally:
             reap_detached()
             server.shutdown()

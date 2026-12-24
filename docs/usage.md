@@ -144,7 +144,19 @@ A subsystem architect or verification lead can propose one level of leaves. Main
 
 A failed or rejected assignment leaves its dependents waiting. Continue unrelated work. Close an idle queue and replan rather than repeating a denial. Closing is not cancellation: use native job controls and wait for termination. Unknown retirement holds the affected slot; check Agent Hub or Pi Fleet and reconcile worker ownership before reassigning. A scheduling decision never proves a product criterion.
 
+## Shared worker memory and engineering
+
+Ask for the result, not a worker roster. For example: “Trace how the import handles a missing price, fix it, then have a non-author verify the original failure and the corrected output.” Main can assign a scout to locate the caller, a builder to fix it privately, and a reviewer to check the integrated result. No worker can start another pool.
+
+The native `aw_work` tool gives builders ranged reads, literal search and unique targeted edits within their private assignments. With [operator-approved engineering access](../scripts/FACTORY.md#engineering-access), workers can also use a session board, language services, named checks and selected documentation. `scope` lists the effective files and tools. `share` records a typed location such as a dependency or failure. `memory` retrieves current findings; matching locations also appear automatically in worker context. Only main can add a short vetted explanation. A finding outlives the publishing worker, not its source version. It is never approval or proof. Use `aw_remember` for enduring project decisions.
+
+`heavy:true` jobs share a smaller CPU and free-memory allowance inside the normal swarm ceiling. Light jobs can continue while a compiler slot is occupied. Job `elapsedMs` includes scheduling and delivery, not just model time. Engineering results include workspace size, setup and elapsed time. A timed-out check or missing runtime is not success. Continue other authorized work; don't grant new permissions to fix a failed check.
+
 ## Control delegated work
+
+In a reviewed implementation plan, **Agree and save project builder access** accepts the terms and the displayed additional read, write and create paths in one action. Check the project and directory prefixes: a trailing `/` includes future files there. **Agree to these product terms** leaves permissions unchanged. Request changes to narrow the proposal. Planning only, deferral, and headless operation grant nothing.
+
+Both builder roles can reuse saved access in that checkout across restarts, including for small jobs without a plan. Proposals stay in private copies. Main reviews and integrates them. Existing protected paths and approved checks remain in force; no new commands, application drivers or deployment rights are granted. The extra option is absent when already covered, paused, revoked or unavailable. To restore revoked access, explicitly request a new standing policy. If saving fails, product agreement still stands and independent authorized work can proceed.
 
 Main handles the integration. A worker can return a proposal but cannot approve its own work. If optional workers are unavailable, authorized inline work should continue.
 
@@ -155,4 +167,4 @@ Main handles the integration. A worker can return a proposal but cannot approve 
 | Resume eligible launches | `/aw-builders on` | `/builders on` |
 | Revoke the standing builder grant | `/aw-builders revoke` | `/builder-policy revoke` |
 
-Pausing launches does not terminate running workers. Enabling launches does not create a grant. Application drivers and permission to publish are separate. See [tracking and permissions](../scripts/FACTORY.md) before granting either edits or test execution.
+Pausing persists for this project on that host across restarts and does not terminate running workers. Enabling launches does not create a grant. OMP can authorize creation without editing existing files. Pi requires creation inside writable paths. Application drivers and permission to publish are separate. See [tracking and permissions](../scripts/FACTORY.md) before granting either edits or test execution.

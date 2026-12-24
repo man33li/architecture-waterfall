@@ -61,6 +61,7 @@ export function registerTester(pi, host) {
     } catch (e) { return {block:true,reason:clean(e.message)}; }
   });
 
+  host.currentWitness=current;
   function current(ctx) {
     if (!isTester(ctx) || !witness || !fs.existsSync(witness.file)) throw Error('No active independent tester assignment');
     const {root,run,revision,candidate,policy} = witness;

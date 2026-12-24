@@ -1,0 +1,65 @@
+--- a/extension.mjs
++++ b/extension.mjs
+@@ -22,5 +22,5 @@
+   const workerContext = registerMemory(pi);
+   const buildersAvailable = nativeHost(pi, {
+-    factory: registerFactory(pi),
++    factory: registerFactory(pi, () => buildersAvailable()),
+     name: 'Architecture Waterfall',
+     prompt: `${prompt}\n\n${reviewQuestions()}\n\nNative field guide: ${helper}`,
+--- a/native-host.mjs
++++ b/native-host.mjs
+@@ -28,2 +28,3 @@
+   let builders = true;
++  const enabled = () => builders && !factory.builderPaused();
+   const launched = new Map();
+@@ -87,1 +88,1 @@
+-  pi.on('before_agent_start', event => ({ systemPrompt: `${event.systemPrompt}\n\n${prompt}\nBuilder launches: ${builders ? 'on for authorized lanes' : 'off; handle authorized work inline, do not request a builder grant'}. Installed proof runner: ${proofRunner}` }));
++  pi.on('before_agent_start', event => ({ systemPrompt: `${event.systemPrompt}\n\n${prompt}\nBuilder launches: ${enabled() ? 'on for authorized lanes' : 'off; handle authorized work inline, do not request a builder grant'}. Installed proof runner: ${proofRunner}` }));
+@@ -91,1 +92,2 @@
++    if (mode) factory.pauseBuilders(ctx, mode === 'off');
+     if (mode && builders !== (mode === 'on')) {
+@@ -95,1 +97,1 @@
+-    if (ctx.hasUI) ctx.ui.notify(`Builder launches ${builders ? 'on' : 'off'}; running workers unchanged.`);
++    if (ctx.hasUI) ctx.ui.notify(`Builder launches ${enabled() ? 'on' : 'off'}; running workers unchanged.`);
+@@ -98,1 +100,1 @@
+-    if (ctx.hasUI) ctx.ui.notify(`${name}. ${bridgeProblem ? 'Worker route unavailable: ' + bridgeProblem : 'Native child boundary registered'}. Builder launches ${builders ? 'on' : 'off'}; ${projectPolicy?.ready(ctx) ? 'project policy loaded' : 'no reusable policy' }.`);
++    if (ctx.hasUI) ctx.ui.notify(`${name}. ${bridgeProblem ? 'Worker route unavailable: ' + bridgeProblem : 'Native child boundary registered'}. Builder launches ${enabled() ? 'on' : 'off'}; ${projectPolicy?.ready(ctx) ? 'project policy loaded' : 'no reusable policy' }.`);
+@@ -118,1 +120,1 @@
+-      if (!builders) return fail('Builder launches are off. Continue authorized work inline.');
++      if (!enabled()) return fail('Builder launches are off. Continue authorized work inline.');
+@@ -141,1 +143,1 @@
+-        if (!builders || bridgeProblem || !ctx.isProjectTrusted() || lane.source !== fs.realpathSync(ctx.cwd) ||
++        if (!enabled() || bridgeProblem || !ctx.isProjectTrusted() || lane.source !== fs.realpathSync(ctx.cwd) ||
+@@ -226,1 +228,1 @@
+-  return () => builders && !bridgeProblem;
++  return () => enabled() && !bridgeProblem;
+--- a/builder/project-policy.mjs
++++ b/builder/project-policy.mjs
+@@ -57,1 +57,18 @@
++export function pausedFor(cwd) {
++  const p = project(cwd), slot = policySlot(p);
++  return readSlot({dir:slot.dir, name:slot.name+'.pause'})?.identity === p.identity;
++}
++
++export function setPaused(cwd, paused) {
++  const p = project(cwd);
++  withSlot(p, slot => {
++    const name = slot.name+'.pause';
++    if (!paused) return fs.rmSync(path.join(slot.dir,name), {force:true});
++    const tmp = randomUUID()+'.tmp';
++    newPrivate(slot.dir,tmp,JSON.stringify(p));
++    try { fs.renameSync(path.join(slot.dir,tmp),path.join(slot.dir,name)); }
++    finally { fs.rmSync(path.join(slot.dir,tmp),{force:true}); }
++  });
++}
++
+ export function replacePolicy(cwd, expected, policy) {
+@@ -61,2 +78,3 @@
+   return withSlot(p, (slot, before) => {
++    if (policy) requireThat(!pausedFor(cwd), 'Builder launches are off');
+     requireThat((before?.generation ?? null) === expected.generation, 'policy changed while the confirmation was open');
+@@ -166,2 +184,3 @@
+   return withSlot(p, (_slot, record) => {
++    requireThat(!pausedFor(cwd), 'Builder launches are off');
+     requireThat(record?.status === 'approved' && record.source === p.source && record.identity === p.identity &&

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { availableParallelism,freemem } from 'node:os';
 
 // The root owns admission. Branch leads return data, never native launch authority.
 export const ceilings = Object.freeze({trivial:0,small:3,medium:6,large:12,application:20,investigation:32});
@@ -12,6 +13,7 @@ const name = {type:'string',pattern:'^[A-Za-z][A-Za-z0-9_]{0,31}$'};
 const jobSchema = {type:'object',additionalProperties:false,required:['name','role','task'],properties:{
   name,role:{type:'string',enum:roles},task:{type:'string',minLength:1,maxLength:1024},
   lead:{type:'boolean'},after:{type:'array',items:name,maxItems:16},
+  heavy:{type:'boolean',description:'Local CPU or memory intensive checks, e.g. a compiler or debugger'},
 }};
 export const schema = {type:'object',additionalProperties:false,required:['op'],properties:{
   op:{type:'string',enum:['start','status','accept','reject','close']},
@@ -30,14 +32,15 @@ function validate(rows,existing,parent,check) {
   const local = new Map();
   const jobs = rows.map(row=>{
     if (!row || Object.keys(row).some(k=>!Object.hasOwn(jobSchema.properties,k))) throw Error('Unknown job field');
-    const {name,role,task,after=[],lead=false} = row;
+    const {name,role,task,after=[],lead=false,heavy=false} = row;
+    if (typeof heavy!=='boolean') throw Error('Invalid workload');
     if (typeof name!=='string' || !validName.test(name) || names.has(name.toLowerCase())) throw Error('Use distinct short job names');
     if (!roles.includes(role) || typeof lead!=='boolean' || (lead && !Object.hasOwn(allowed,role)) ||
         (parent && (lead || !allowed[parent.role].has(role)))) throw Error('Role outside branch or excessive depth');
     if (typeof task!=='string' || !task.trim() || task.length>1024 || /\[aw:|AW_SPLIT/.test(task)) throw Error('Supply a bounded job task without control markers');
     if (!Array.isArray(after) || after.length>16 || after.some(n=>typeof n!=='string')) throw Error('Invalid prerequisites');
     names.add(name.toLowerCase());
-    const job = {name,role,task,after,lead,parent:parent?.name,state:'queued'};
+    const job = {name,role,task,after,lead,heavy,parent:parent?.name,state:'queued'};
     if (lead) job.ticket=randomUUID();
     local.set(name,job);
     return job;
@@ -60,7 +63,11 @@ function assignment(j) {
   return {name:j.name,role:j.role,task:`${j.task}${branch}\n[aw:${j.name}]`};
 }
 
-export function fanout(pi,{enabled,binding,check,maximum=32,external=()=>0}) {
+function localSlots() {
+  return Math.max(1,Math.min(availableParallelism(),Math.floor(freemem()/(2*1024**3))));
+}
+
+export function fanout(pi,{enabled,binding,check,maximum=32,external=()=>0,heavySlots=localSlots}) {
   let plan, activeSession;
   const calls = new Map();
   const native = new Map();
@@ -110,6 +117,9 @@ export function fanout(pi,{enabled,binding,check,maximum=32,external=()=>0}) {
     const stale=changed(ctx);
     const capacity=Math.max(0,plan.limit-active);
     const groups=new Map();
+    const intensive=plan.jobs.filter(j=>j.heavy);
+    const localLimit=intensive.length ? Math.min(plan.limit,heavySlots()) : undefined;
+    let localFree=(localLimit ?? 0)-intensive.filter(j=>busy(j) || j.state==='uncertain').length;
     for (const j of plan.jobs) if (!stale && ready(j)) {
       const branch=j.parent ?? '';
       if (!groups.has(branch)) groups.set(branch,[]);
@@ -119,11 +129,18 @@ export function fanout(pi,{enabled,binding,check,maximum=32,external=()=>0}) {
     const next=[];
     for (let i=0;next.length<capacity;i++) {
       const before=next.length;
-      for (const group of groups.values()) if (group[i] && next.length<capacity) next.push(assignment(group[i]));
+      for (const group of groups.values()) {
+        while (group[i]?.heavy && localFree<=0) group.splice(i,1);
+        const job=group[i];
+        if (job && next.length<capacity) {
+          if (job.heavy) localFree--;
+          next.push(assignment(job));
+        }
+      }
       if (before===next.length) break;
     }
-    return {size:plan.size,limit:plan.limit,active,stale,ready:next,
-      jobs:plan.jobs.map(({name,role,parent,after,state,proposal,problem,native})=>({name,role,parent,after,state,proposal,problem,native}))};
+    return {size:plan.size,limit:plan.limit,localLimit,active,stale,ready:next,
+      jobs:plan.jobs.map(({name,role,parent,after,state,proposal,problem,native,heavy,elapsedMs})=>({name,role,parent,after,state,proposal,problem,native,heavy,elapsedMs}))};
   }
   function control(ctx,{op,size,limit,jobs,name}) {
     live(ctx);
@@ -167,11 +184,12 @@ export function fanout(pi,{enabled,binding,check,maximum=32,external=()=>0}) {
       return plan.jobs.find(j=>j.name===name);
     });
     if (new Set(batch).size!==batch.length) throw Error('Duplicate job');
-    for (const job of batch) { job.state='launching';job.call=call;job.origin=origin; }
+    for (const job of batch) { job.state='launching';job.call=call;job.origin=origin;job.started=Date.now(); }
     calls.set(call,batch);
     if (plan) persist();
   }
   function finish(job,success,output) {
+    if (job.started) job.elapsedMs=Math.max(0,Date.now()-job.started);
     job.state=success?'returned':'failed';
     if (success && job.lead) {
       try {

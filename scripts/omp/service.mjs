@@ -66,10 +66,52 @@ function saveRecord(file, record) {
   fs.writeFileSync(tmp, body, {flag:'wx',mode:0o600});
   try { fs.renameSync(tmp,file); } finally { fs.rmSync(tmp,{force:true}); }
 }
+function withRegistration(dir,root,change) {
+  const identity=registration(dir,root), file=permitFile(dir,root);
+  // The inherited descriptor keeps the short lock until close, even on process death.
+  const fd=fs.openSync(path.dirname(file),fs.constants.O_RDONLY | fs.constants.O_DIRECTORY);
+  try {
+    const lock=spawnSync('/usr/bin/flock',['-n','3'],{stdio:['ignore','ignore','pipe',fd],timeout:1500});
+    if (lock.status!==0) throw Error('Project policy busy or lock unavailable');
+    const record=change(identity,file);
+    rejectSecrets(record.policy);
+    saveRecord(file,{...record,generation:randomUUID()});
+  } finally { fs.closeSync(fd); }
+}
+
 export function saveProject(dir, root, policy) {
   // A null policy is an explicit exclusion, even inside an approved parent.
-  rejectSecrets(policy);
-  saveRecord(permitFile(dir,root), {...registration(dir,root),policy});
+  withRegistration(dir,root,identity=>({...identity,policy}));
+}
+
+export function builderSnapshot(root) {
+  const record=privateRead(permitFile(home,root));
+  if (!record.policy || !matches(record,root) || (record.automatic && !trustedChild(root)))
+    throw Error('Registration changed');
+  return record;
+}
+
+export function pauseBuilders(root,paused) {
+  withRegistration(home,root,()=>{
+    const record=builderSnapshot(root);
+    record.policy.buildersPaused=paused;
+    return record;
+  });
+}
+
+export function updateBuilders(root,expected,builders) {
+  withRegistration(home,root,()=>{
+    const record=builderSnapshot(root);
+    if (JSON.stringify(record)!==JSON.stringify(expected)) throw Error('Grant context changed');
+    if (builders) {
+      record.policy.builders=builders;
+      delete record.policy.buildersRevoked;
+    } else {
+      delete record.policy.builders;
+      record.policy.buildersRevoked=true;
+    }
+    return record;
+  });
 }
 
 function ownedDirectory(root) {
