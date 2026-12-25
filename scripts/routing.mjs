@@ -43,7 +43,8 @@ export function router(pi, enabled, objective) {
     }
     const writers = authors.get(objective() ?? null);
     const hint = /^\s*\[author:([^\]\s]+)\]/i.exec(task)?.[1].toLowerCase();
-    const hinted = id => hint && (id.toLowerCase()===hint || id.toLowerCase().endsWith('-'+hint));
+    const hinted = id => hint && [id.toLowerCase(), id.toLowerCase().replace(/(-\d+)+$/,'')]
+      .some(name=>name===hint || name.endsWith('-'+hint));
     let fallback;
     for (const candidate of ['reviewer','architect','researcher']) {
       const choice = candidate==='reviewer' ? native : await resolve(candidate);

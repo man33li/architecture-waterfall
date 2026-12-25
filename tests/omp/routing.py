@@ -29,30 +29,30 @@ def main():
         data['todo'].pop('backend')
         data['task']['enableEffort']=True
         roles = data['modelPresets']['architecture-waterfall']['modelRoles']
-        data['modelPresets']['custom']={'modelRoles':dict(roles,default='fixture/gpt-6-luna:medium',
-            aw_scout='fixture/gpt-6.1-terra:high', aw_architect='fixture/gpt-6-luna:medium',
-            aw_complex_builder='fixture/gpt-6.3-astra:xhigh',aw_reviewer='fixture/gpt-6.3-astra:medium')}
-        data['retry']['fallbackChains']={'aw_scout':['fixture/gpt-6-luna:low']}
+        data['modelPresets']['custom']={'modelRoles':dict(roles,default='fixture/claude-haiku-5-5:medium',
+            aw_scout='fixture/claude-sonnet-5-6:high', aw_architect='fixture/claude-haiku-5-5:medium',
+            aw_complex_builder='fixture/claude-fable-5-2:xhigh',aw_reviewer='fixture/claude-fable-5-2:medium')}
+        data['retry']['fallbackChains']={'aw_scout':['fixture/claude-haiku-5-5:low']}
         config.write_text(json.dumps(data))
         (h.root/'code').write_text('initial')
         grant(h,{'builders':{'read':[],'write':['code'],'create':[]}})
         with h.rpc() as rpc:
             team.prompt(rpc,'Identify objective',text('Ready.'))
             main=h.requests[0]
-            assert (main['model'],main.get('reasoning_effort'))==('gpt-6.3-astra','high'),(main['model'],main.get('reasoning_effort'))
+            assert (main['model'],main.get('reasoning_effort'))==('claude-fable-5-2','high'),(main['model'],main.get('reasoning_effort'))
             desc=next(t['function']['description'] for t in main['tools'] if t['function']['name']=='task')
             assert 'cross-researcher' not in desc and 'aw-researcher' in desc and 'fixture/fixture' not in desc,desc[-700:]
             for item in [{'agent':'cross-researcher'}, {}, {'agent':'aw-architect','effort':'lo'}]:
                 result=team.tool(rpc,'task',dict(context='Review',tasks=[dict(item,task='legacy',solutionSpace='one')]),error=True)
                 assert 'Waterfall' in result,result
-            for args in [('architect','Plan','gpt-6.3-astra','high'),('scout','Locate','gpt-6-luna','low'),
-                         ('researcher','Bounded','gpt-6.1-terra','medium'),('researcher','Hard','gpt-6.2-sol','high','[hard] '),
-                         ('critic','Challenge','gpt-6.2-sol','xhigh'),('reviewer','Baseline','gpt-6.2-sol','high')]:
+            for args in [('architect','Plan','claude-fable-5-2','high'),('scout','Locate','claude-haiku-5-5','low'),
+                         ('researcher','Bounded','claude-sonnet-5-6','medium'),('researcher','Hard','claude-opus-5-6','high','[hard] '),
+                         ('critic','Challenge','claude-opus-5-6','xhigh'),('reviewer','Baseline','claude-opus-5-6','high')]:
                 check(team,rpc,*args)
             team.tool(rpc,'aw_plan',dict(goal='Edit code',artifact='code',inputs=[],design='Change',criteria=['updated'],checks=['']))
             def builder():
                 req=yield
-                assert req['model']=='gpt-6.2-sol' and req['reasoning_effort']=='high'
+                assert req['model']=='claude-opus-5-6' and req['reasoning_effort']=='high'
                 yield call('aw_write',{'path':'code','content':'proposal'})
                 yield text('Done.')
             team.add('Implement',builder())
@@ -61,31 +61,31 @@ def main():
             assert json.loads(team.tool(rpc,'aw_handoff',{'name':'Implement'}))['changes'][0]['content']=='proposal'
             session=rpc.session
         with h.rpc(session=session) as rpc:
-            check(team,rpc,'reviewer','AfterResume','gpt-6.3-astra','high')
+            check(team,rpc,'reviewer','AfterResume','claude-fable-5-2','high')
         with h.rpc(flags=['--preset','custom']) as rpc:
             team.prompt(rpc,'Changed native preset',text('Custom.'))
-            assert (h.requests[-1]['model'],h.requests[-1]['reasoning_effort'])==('gpt-6-luna','medium')
-            check(team,rpc,'scout','CustomScout','gpt-6.1-terra','high')
-            check(team,rpc,'researcher','CustomHard','gpt-6.3-astra','xhigh','[hard] ')
-            check(team,rpc,'reviewer','CustomReviewer','gpt-6.3-astra','medium')
-            check(team,rpc,'reviewer','OtherAuthor','gpt-6-luna','medium','[author:gpt-6.3-astra] ')
-        data['task']['agentModelOverrides']={'aw-scout':'fixture/gpt-6.2-sol:medium',
-                                            'aw-complex-builder':'fixture/gpt-6-luna:low'}
+            assert (h.requests[-1]['model'],h.requests[-1]['reasoning_effort'])==('claude-haiku-5-5','medium')
+            check(team,rpc,'scout','CustomScout','claude-sonnet-5-6','high')
+            check(team,rpc,'researcher','CustomHard','claude-fable-5-2','xhigh','[hard] ')
+            check(team,rpc,'reviewer','CustomReviewer','claude-fable-5-2','medium')
+            check(team,rpc,'reviewer','OtherAuthor','claude-haiku-5-5','medium','[author:fable] ')
+        data['task']['agentModelOverrides']={'aw-scout':'fixture/claude-opus-5-6:medium',
+                                            'aw-complex-builder':'fixture/claude-haiku-5-5:low'}
         config.write_text(json.dumps(data))
         with h.rpc() as rpc:
-            check(team,rpc,'scout','Override','gpt-6.2-sol','medium')
-            check(team,rpc,'researcher','BorrowRole','gpt-6.2-sol','high','[hard] ')
+            check(team,rpc,'scout','Override','claude-opus-5-6','medium')
+            check(team,rpc,'researcher','BorrowRole','claude-opus-5-6','high','[hard] ')
         assert json.loads(config.read_text())['retry']==data['retry']
         models=agent/'models.yml'
         catalog=json.loads(models.read_text())
-        catalog['providers']['fixture']['models']=[row for row in catalog['providers']['fixture']['models'] if row['id']!='gpt-6.2-sol']
+        catalog['providers']['fixture']['models']=[row for row in catalog['providers']['fixture']['models'] if row['id']!='claude-opus-5-6']
         models.write_text(json.dumps(catalog))
         with h.rpc() as rpc:
-            check(team,rpc,'reviewer','Available','gpt-6.3-astra','high')
-            item=dict(name='NoSol',agent='aw-researcher',task='[hard] Only-NoSol-work',solutionSpace='one')
+            check(team,rpc,'reviewer','Available','claude-fable-5-2','high')
+            item=dict(name='NoOpus',agent='aw-researcher',task='[hard] Only-NoOpus-work',solutionSpace='one')
             team.queue.append(call('task',dict(context='Inspect',tasks=[item])))
             rpc.prompt('Do not silently substitute an older model')
-            assert 'No legacy substitution' in messages(h.requests[-1],'user') and 'NoSol' not in team.seen
+            assert 'No legacy substitution' in messages(h.requests[-1],'user') and 'NoOpus' not in team.seen
         def legacy(req):
             assert 'aw_work' not in tools(req) and 'aw_plan' not in tools(req)
             if 'task' in tools(req):

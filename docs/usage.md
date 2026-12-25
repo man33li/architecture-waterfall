@@ -113,15 +113,15 @@ In active Waterfall projects, main plus eight workers are the available roles. U
 
 | Responsibility | OMP | Pi | Preferred model and effort |
 | --- | --- | --- | --- |
-| Main | Current session | Current session | Astra 6.3 High |
-| Architecture | `aw-architect` | `astra` | Astra 6.3 High |
-| Scout | `aw-scout` | `luna` | Luna 6 Low |
-| Research and independent cross-checks | `aw-researcher` | `terra` | Terra 6.1 Medium; prefix the task with `[hard]` for Sol 6.2 High |
-| Implementation | `aw-builder` | `workflow-builder` | Terra 6.1 Medium |
-| Difficult implementation | `aw-complex-builder` | `workflow-complex-builder` | Sol 6.2 High |
-| Independent review | `aw-reviewer` | `sol` | Sol 6.2 High; prefer Astra after a Sol implementation |
-| Application testing | `aw-tester` | `workflow-tester` | Sol 6.2 Medium |
-| Architectural challenge | `aw-critic` | `workflow-critic` | Sol 6.2 XHigh, subject to host limits |
+| Main | Current session | Current session | Fable 5.2 High |
+| Architecture | `aw-architect` | `astra` | Fable 5.2 High |
+| Scout | `aw-scout` | `luna` | Haiku 5.5 Low |
+| Research and independent cross-checks | `aw-researcher` | `terra` | Sonnet 5.6 Medium; prefix the task with `[hard]` for Opus 5.6 High |
+| Implementation | `aw-builder` | `workflow-builder` | Sonnet 5.6 Medium |
+| Difficult implementation | `aw-complex-builder` | `workflow-complex-builder` | Opus 5.6 High |
+| Independent review | `aw-reviewer` | `sol` | Opus 5.6 High; prefer Fable after an Opus implementation |
+| Application testing | `aw-tester` | `workflow-tester` | Opus 5.6 Medium |
+| Architectural challenge | `aw-critic` | `workflow-critic` | Opus 5.6 XHigh, subject to host limits |
 
 These are starting assignments. **The host owns the model and effort**; the extension does not switch main or force a provider at startup.
 
@@ -129,7 +129,20 @@ These are starting assignments. **The host owns the model and effort**; the exte
 
 **Pi:** use `/model` for main, and the installed `pi-subagents` profiles or `subagents.agentOverrides` in Pi settings for workers. Provider-specific `agentOverridesByProvider` can take precedence. For example, `{"subagents":{"agentOverrides":{"terra":{"model":"provider/model-id","thinking":"high"}}}}` changes research without changing write permissions. Replace the example selector and merge into existing settings. Restart to load changed profiles.
 
-**Dynamic assignments:** `[hard]` on a research task borrows the complex builder role's native selector, never its tools. A review uses the configured reviewer unless unavailable or among the recorded authors, then tries the architect and researcher settings. OMP borrows `aw_complex_builder`, `aw_architect` and `aw_researcher` from Roles, not per-agent exceptions for another worker. Change a role, not `task.agentModelOverrides`, to affect both ordinary and borrowed assignments. Pi uses effective native profile settings. For earlier work or external edits, prefix the review with `[author:MODEL_ID]` using the model ID without its provider. A different model is preferred, but a fresh non-author is always required. Host budgets, availability, project settings and retry policies still apply.
+Only the complex builder and critic profiles ship with this repository, already set to Claude Opus 5.6. The other names, such as `terra`, are your existing profiles. To run them on Claude, merge:
+
+```json
+{"subagents":{"agentOverrides":{
+  "astra":{"model":"anthropic/claude-fable-5-2","thinking":"high"},
+  "luna":{"model":"anthropic/claude-haiku-5-5","thinking":"low"},
+  "terra":{"model":"anthropic/claude-sonnet-5-6","thinking":"medium"},
+  "sol":{"model":"anthropic/claude-opus-5-6","thinking":"high"},
+  "workflow-builder":{"model":"anthropic/claude-sonnet-5-6","thinking":"medium"},
+  "workflow-tester":{"model":"anthropic/claude-opus-5-6","thinking":"medium"}
+}}}
+```
+
+**Dynamic assignments:** `[hard]` on a research task borrows the complex builder role's native selector, never its tools. A review uses the configured reviewer unless unavailable or among the recorded authors, then tries the architect and researcher settings. OMP borrows `aw_complex_builder`, `aw_architect` and `aw_researcher` from Roles, not per-agent exceptions for another worker. Change a role, not `task.agentModelOverrides`, to affect both ordinary and borrowed assignments. Pi uses effective native profile settings. For earlier work or external edits, prefix the review with `[author:MODEL_ID]` using the model ID without its provider, or a family name such as `opus`. A different model is preferred, but a fresh non-author is always required. Host budgets, availability, project settings and retry policies still apply.
 
 ## Adaptive swarms
 

@@ -32,16 +32,16 @@ class Routing(Fixture):
 
 def prepare(root,repo,env,fixture):
     agent = Path(env['PI_CODING_AGENT_DIR'])
-    fixture.main_route=('gpt-6-luna','medium')
+    fixture.main_route=('claude-haiku-5-5','medium')
     settings=agent/'settings.json'
     data=json.loads(settings.read_text())
-    data.update(defaultModel='gpt-6-luna',defaultThinkingLevel='medium',subagents={
-        'agentOverrides':{'terra':{'model':'fixture/gpt-6-luna','thinking':'high'},
-                          'workflow-complex-builder':{'model':'fixture/gpt-6.1-terra','thinking':'xhigh'}},
-        'agentOverridesByProvider':{'fixture':{'astra':{'model':'fixture/gpt-6.1-terra','thinking':'medium'}}}})
+    data.update(defaultModel='claude-haiku-5-5',defaultThinkingLevel='medium',subagents={
+        'agentOverrides':{'terra':{'model':'fixture/claude-haiku-5-5','thinking':'high'},
+                          'workflow-complex-builder':{'model':'fixture/claude-sonnet-5-6','thinking':'xhigh'}},
+        'agentOverridesByProvider':{'fixture':{'astra':{'model':'fixture/claude-sonnet-5-6','thinking':'medium'}}}})
     settings.write_text(json.dumps(data))
     scout=agent/'agents/luna.md'
-    scout.write_text(scout.read_text().replace('fixture/gpt-6-luna','fixture/gpt-6.3-astra'))
+    scout.write_text(scout.read_text().replace('fixture/claude-haiku-5-5','fixture/claude-fable-5-2'))
     (agent/'agents/cross-researcher.md').write_text('---\nname: cross-researcher\ndescription: Legacy\nmodel: fixture/fixture\ntools: read\n---\nLegacy profile.')
     fixture.agent = agent
     fixture.env = env
@@ -52,10 +52,10 @@ def exercise(rpc,lanes):
     rpc.tool('subagent',agent='cross-researcher',task='Read only',expected_error='waterfall role')
     rpc.tool('subagent',agent='terra',task='Read only',model='fixture/fixture',expected_error='model selection')
     for name,task,model,effort in [
-        ('astra','Plan','gpt-6.1-terra','medium'),('luna','Locate','gpt-6.3-astra','low'),
-        ('terra','Cross-check','gpt-6-luna','high'),('terra','[hard] Investigate','gpt-6.1-terra','xhigh'),
-        ('workflow-critic','Challenge','gpt-6.2-sol','xhigh'),('sol','Review','gpt-6.2-sol','high'),
-        ('sol','[author:sol] Review','gpt-6.1-terra','medium')]:
+        ('astra','Plan','claude-sonnet-5-6','medium'),('luna','Locate','claude-fable-5-2','low'),
+        ('terra','Cross-check','claude-haiku-5-5','high'),('terra','[hard] Investigate','claude-sonnet-5-6','xhigh'),
+        ('workflow-critic','Challenge','claude-opus-5-6','xhigh'),('sol','Review','claude-opus-5-6','high'),
+        ('sol','[author:opus] Review','claude-sonnet-5-6','medium')]:
         fx.observed=None
         fx.expected=(model,effort)
         rpc.tool('subagent',agent=name,task=task+' '+SHARED,**{'async':True})

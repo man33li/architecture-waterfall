@@ -41,7 +41,7 @@ class Review(Fixture):
 
 def prepare(root, _repo, env, fixture):
     agent = Path(env['PI_CODING_AGENT_DIR'])
-    fixture.expected=('gpt-6.2-sol','xhigh' if fixture.profile=='workflow-critic' else 'high')
+    fixture.expected=('claude-opus-5-6','xhigh' if fixture.profile=='workflow-critic' else 'high')
     if fixture.blackhole:
         module = AGENT / 'npm/node_modules/pi-blackhole/dist/index.js'
         (agent / 'extensions/blackhole.js').write_text(f'export {{default}} from {json.dumps(str(module))};')

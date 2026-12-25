@@ -81,7 +81,7 @@ class Host:
     def __init__(self, respond, answer=None, configured=False):
         self.respond, self.answer = respond, answer
         self.configured = configured
-        self.models = ['fixture','gpt-6.3-astra','gpt-6.2-sol','gpt-6-luna','gpt-6.1-terra']
+        self.models = ['fixture','claude-fable-5-2','claude-opus-5-6','claude-haiku-5-5','claude-sonnet-5-6']
         self.model_flags = ['--model', MODEL, '--thinking', 'off']
         self.requests, self.failures = [], []
         self.sequence = count(1)
@@ -114,7 +114,7 @@ class Host:
                                         'thinking':{'mode':'effort','efforts':['low','medium','high','xhigh']}})}
                                     for model in self.models]}
             (agent / 'models.yml').write_text(json.dumps({'providers': {'fixture': provider}}))
-            preset = json.loads((self.package/'defaults.yml').read_text().replace('openai-codex/','fixture/'))
+            preset = json.loads((self.package/'defaults.yml').read_text().replace('anthropic/','fixture/'))
             (agent / 'config.yml').write_text(json.dumps({
                 'extensions': [str(self.package)] if self.configured else [],
                 'startup': {'quiet': True, 'setupWizard': False, 'checkUpdate': False},

@@ -1,7 +1,7 @@
 ---
 name: workflow-complex-builder
 description: Implement a difficult algorithm, concurrency fix or systems integration in one granted private lane.
-model: openai-codex/gpt-6.2-sol
+model: anthropic/claude-opus-5-6
 thinking: high
 tools: builder_read, builder_write, builder_test
 extensions:

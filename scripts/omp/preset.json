@@ -4,15 +4,15 @@
     "architecture-waterfall": {
       "defaultThinkingLevel": "high",
       "modelRoles": {
-        "default": "openai-codex/gpt-6.3-astra:high",
-        "aw_architect": "openai-codex/gpt-6.3-astra:high",
-        "aw_scout": "openai-codex/gpt-6-luna:low",
-        "aw_researcher": "openai-codex/gpt-6.1-terra:medium",
-        "aw_builder": "openai-codex/gpt-6.1-terra:medium",
-        "aw_complex_builder": "openai-codex/gpt-6.2-sol:high",
-        "aw_reviewer": "openai-codex/gpt-6.2-sol:high",
-        "aw_tester": "openai-codex/gpt-6.2-sol:medium",
-        "aw_critic": "openai-codex/gpt-6.2-sol:xhigh"
+        "default": "anthropic/claude-fable-5-2:high",
+        "aw_architect": "anthropic/claude-fable-5-2:high",
+        "aw_scout": "anthropic/claude-haiku-5-5:low",
+        "aw_researcher": "anthropic/claude-sonnet-5-6:medium",
+        "aw_builder": "anthropic/claude-sonnet-5-6:medium",
+        "aw_complex_builder": "anthropic/claude-opus-5-6:high",
+        "aw_reviewer": "anthropic/claude-opus-5-6:high",
+        "aw_tester": "anthropic/claude-opus-5-6:medium",
+        "aw_critic": "anthropic/claude-opus-5-6:xhigh"
       }
     }
   }

@@ -1,7 +1,7 @@
 ---
 name: workflow-critic
 description: Challenge a consequential design or a disputed assumption using a concrete failure case.
-model: openai-codex/gpt-6.2-sol
+model: anthropic/claude-opus-5-6
 thinking: xhigh
 tools: read, grep, find, ls
 extensions:

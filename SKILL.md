@@ -51,17 +51,17 @@ Prefer these assignments when the host supports them. Respect explicit model cho
 
 | Responsibility | Preferred model | Effort |
 | --- | --- | --- |
-| Main: product decisions, planning, integration and delivery | GPT-6.3 Astra | high |
-| Architect: consequential subsystem choices | GPT-6.3 Astra | high |
-| Scout: locate code, callers and evidence | GPT-6 Luna | low |
-| Advisor: bounded research and proposals | GPT-6.1 Terra | medium |
-| Builder: isolated implementation and local checks | GPT-6.1 Terra | medium |
-| Complex builder: difficult algorithms, concurrency and systems integration | GPT-6.2 Sol | high |
-| Reviewer: independent acceptance | GPT-6.2 Sol | high |
-| Tester: independent user journey and recovery | GPT-6.2 Sol | medium |
-| Architectural critic: challenge a consequential or disputed design | GPT-6.2 Sol | xhigh |
+| Main: product decisions, planning, integration and delivery | Claude Fable 5.2 | high |
+| Architect: consequential subsystem choices | Claude Fable 5.2 | high |
+| Scout: locate code, callers and evidence | Claude Haiku 5.5 | low |
+| Advisor: bounded research and proposals | Claude Sonnet 5.6 | medium |
+| Builder: isolated implementation and local checks | Claude Sonnet 5.6 | medium |
+| Complex builder: difficult algorithms, concurrency and systems integration | Claude Opus 5.6 | high |
+| Reviewer: independent acceptance | Claude Opus 5.6 | high |
+| Tester: independent user journey and recovery | Claude Opus 5.6 | medium |
+| Architectural critic: challenge a consequential or disputed design | Claude Opus 5.6 | xhigh |
 
-Use the ordinary builder unless complexity warrants the specialist. Choose one writer per assignment. Use the critic when a disputed decision or repeated failure could invalidate the route, not as a mandatory approval. Use minimal effort for mechanical work and reserve max for exceptional unresolved problems. Cross-research is a second read-only research assignment, not another role. Use Terra Medium for bounded research and Sol High for difficult investigations. Never turn an advisor into a writer. If Sol implemented a risky change, prefer a fresh non-author Astra reviewer, not an authoring session. Critique does not replace acceptance review.
+Use the ordinary builder unless complexity warrants the specialist. Choose one writer per assignment. Use the critic when a disputed decision or repeated failure could invalidate the route, not as a mandatory approval. Use minimal effort for mechanical work and reserve max for exceptional unresolved problems. Cross-research is a second read-only research assignment, not another role. Use Sonnet Medium for bounded research and Opus High for difficult investigations. Never turn an advisor into a writer. If Opus implemented a risky change, prefer a fresh non-author Fable reviewer, not an authoring session. Critique does not replace acceptance review.
 
 ### Scale the team to the work
 

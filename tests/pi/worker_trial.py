@@ -120,11 +120,11 @@ class Provider(BaseHTTPRequestHandler):
             tools = {t['function']['name'] for t in request.get('tools', [])}
             if 'builder_write' in tools:
                 complex_task = any('trial-child:bravo:' in text(m) for m in request['messages'])
-                expected = ('gpt-6.2-sol','high') if complex_task else ('gpt-6.1-terra','medium')
+                expected = ('claude-opus-5-6','high') if complex_task else ('claude-sonnet-5-6','medium')
             elif 'tester_ui' in tools:
-                expected = ('gpt-6.2-sol','medium')
+                expected = ('claude-opus-5-6','medium')
             elif 'aw_plan' in tools:
-                expected = getattr(fixture,'main_route',('gpt-6.3-astra','high'))
+                expected = getattr(fixture,'main_route',('claude-fable-5-2','high'))
             else:
                 expected = getattr(fixture,'expected',None)
             actual = (request['model'],request.get('reasoning_effort'))
@@ -266,7 +266,7 @@ def exercise(rpc, lanes):
         require((lane / 'native-retired').read_bytes() == (lane / 'dispatched').read_bytes() and
                 (lane / 'retired').read_bytes() == (lane / 'child-session').read_bytes(), 'invalid retirement receipt')
 
-    rpc.fixture.expected=('gpt-6.3-astra','high')
+    rpc.fixture.expected=('claude-fable-5-2','high')
     rpc.tool('subagent', agent='sol',task='Review the contract independently',**{'async':True})
     deadline = time.monotonic() + 25
     while not rpc.fixture.reviewed:
@@ -324,10 +324,10 @@ def configure(root, port):
     (agent / 'extensions/subagent').mkdir()
     (agent / 'extensions/subagent/config.json').write_text(json.dumps({'defaultSubagentContext': 'fork'}))
     (agent / 'settings.json').write_text(json.dumps({'compaction': {'enabled': False}, 'defaultThinkingLevel': 'high',
-        'defaultProvider':'fixture','defaultModel':'gpt-6.3-astra'}))
+        'defaultProvider':'fixture','defaultModel':'claude-fable-5-2'}))
     models = [dict(id=name,reasoning=True,input=['text','image'],compat={'supportsReasoningEffort':True},
                    thinkingLevelMap={'xhigh':'xhigh'})
-              for name in ['gpt-6.3-astra','gpt-6.2-sol','gpt-6.1-terra','gpt-6-luna']]
+              for name in ['claude-fable-5-2','claude-opus-5-6','claude-sonnet-5-6','claude-haiku-5-5']]
     provider = dict(api='openai-completions', baseUrl=f'http://127.0.0.1:{port}/v1',
                     models=[{'id': 'fixture'},*models])
     provider['apiKey'] = 'loopback-only'
