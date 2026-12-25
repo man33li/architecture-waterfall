@@ -96,9 +96,10 @@ function registerMain(pi, host) {
   const name = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,31}$/);
   const paths = z.array(z.string()).max(256).optional();
   const lane = z.object({name, read:paths, write:paths, create:paths, discovery:z.enum(['tree','imports']).optional(),
-    commands:z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_.-]{0,47}$/)).max(16).optional(),
+    commands:z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9_.-]{0,47}$/)).max(16)
+      .describe('Check IDs listed by aw_work scope, such as python-build; never shell text. Omit under Trusted Development to assign every discovered check.').optional(),
     tests:z.array(z.string().regex(/^[A-Za-z0-9_.-]{1,64}$/)).max(16).optional()});
-  host.tool('aw_scope', 'Prepare minimal private builder lanes. Exact write/create targets, approved tests and separate engineering commands IDs. Read accepts files or authorized prefixes ending in /; discovery tree copies them, imports selects local dependencies. Then use native task with matching names.',
+  host.tool('aw_scope', 'Prepare minimal private builder lanes. Exact write/create targets and approved test IDs. commands takes IDs from aw_work scope, never shell text; omit it under Trusted Development and the builder can run every discovered check. Read accepts files or authorized prefixes ending in /; discovery tree copies them, imports selects local dependencies. Then use native task with matching names.',
     z.object({lanes:z.array(lane).min(1).max(32)}), (ctx, args) => {
       checkMain(host, ctx);
       const run = host.session(ctx), current = lanes(host.root).filter(l => l.run === run);
